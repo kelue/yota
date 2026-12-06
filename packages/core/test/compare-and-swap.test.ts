@@ -110,7 +110,9 @@ describe("racing Publisher operations", () => {
     expect(won).toHaveLength(1);
     expect(lost).toHaveLength(1);
     expect(lost[0]?.reason).toBeInstanceOf(ReleaseStateConflictError);
-    expect(String(lost[0]?.reason)).toMatch(/changed while it ran.*nothing was changed/is);
+    expect(String(lost[0]?.reason)).toMatch(
+      /changed while this operation ran.*didn't touch its Release state.*orphan.*history/is,
+    );
     const winner = won[0]?.value;
     expect((await memory.getReleaseState(releaseLine))?.state).toEqual(winner?.releaseState);
     expect(await deviceSees(memory)).toBe(winner?.update.id);

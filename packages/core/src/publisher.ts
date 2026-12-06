@@ -61,7 +61,9 @@ export class ReleaseStateError extends Error {
 
 /**
  * Thrown when another Publisher operation changed the Release line between this operation
- * reading its Release state and writing it. This operation changed nothing.
+ * reading its Release state and writing it. The Release state is the other operation's. Anything
+ * this operation wrote before then (Assets, Manifests, an Update record) stays as an orphan that
+ * devices are never offered, though an orphaned Update record does show in `history`.
  */
 export class ReleaseStateConflictError extends Error {
   override name = "ReleaseStateConflictError";
@@ -356,7 +358,7 @@ export async function history(options: ReleaseLineOptions): Promise<ReleaseLineH
 
 /**
  * Writes the Release state over the version the operation read, as its last write. Anything an
- * operation wrote before a conflict is an orphan nothing references.
+ * operation wrote before a conflict is an orphan that no Release state references.
  */
 async function swapReleaseState(
   store: Store,
@@ -367,7 +369,9 @@ async function swapReleaseState(
   const result = await store.compareAndSwapReleaseState(line, state, expectedVersion);
   if (!result.swapped) {
     throw new ReleaseStateConflictError(
-      `${capitalize(lineName(line))} changed while it ran, so nothing was changed. Check its history and try again.`,
+      `${capitalize(lineName(line))} changed while this operation ran, so this operation didn't touch its Release state. ` +
+        "Anything written before that is an orphan devices are never offered, though an Update record " +
+        "from it still shows in history. Check the history and try again.",
     );
   }
 }
