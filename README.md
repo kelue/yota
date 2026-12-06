@@ -27,7 +27,7 @@ Then ship one new store build so the binary carries the new URL and certificate.
 
 The usual OTA rule still applies: an update only reaches binaries with the exact same `runtimeVersion`, and native changes still need a store release. yota can't change that, because it's how React Native works.
 
-## Where it runs (planned)
+## Where it runs
 
 You pick where the server runs (the Host) and where updates are kept (the Store) separately:
 
@@ -37,6 +37,8 @@ You pick where the server runs (the Host) and where updates are kept (the Store)
 | Cloudflare Worker | R2 | Lowest cost: no egress fees, generous free tier |
 | Node server (VM or container) | Local disk | The simplest single-box setup |
 | Any of the above | Any S3-compatible bucket (S3, R2, MinIO...) | Mixing and matching, e.g. a VM serving from R2 |
+
+[docs/deploying.md](docs/deploying.md) has a getting-started guide for each of these, and [docs/costs.md](docs/costs.md) estimates what each one costs at 10,000, 100,000 and 1 million monthly users.
 
 Need a different Store? [docs/writing-a-store.md](docs/writing-a-store.md) explains the contract and the conformance suite every Store passes.
 
