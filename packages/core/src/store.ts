@@ -13,6 +13,15 @@
  */
 export interface Store {
   /**
+   * The Asset delivery modes this Store supports. Every Store supports proxied delivery, where
+   * the Host streams Assets from `getAsset`. A Store that adds public or signed delivery
+   * implements `assetUrl` for them.
+   */
+  readonly assetDeliveryModes: readonly AssetDeliveryMode[];
+  /** The URL devices fetch an Asset from, for the public and signed modes the Store declares. */
+  assetUrl?(app: string, address: string, delivery: AssetUrlDelivery): Promise<string>;
+
+  /**
    * The Release line's state with its version, or `undefined` when nothing has been published
    * to it.
    */
@@ -52,6 +61,15 @@ export interface Store {
   getAsset(app: string, address: string): Promise<StoredAsset | undefined>;
 }
 
+/** How devices fetch Asset bytes: through the Host, from a public base URL, or a signed URL. */
+export type AssetDeliveryMode = "proxied" | "public" | "signed";
+
+export type AssetUrlDelivery =
+  /** A public base URL, such as a CDN or public bucket, in front of the Store. */
+  | { mode: "public"; baseUrl: string }
+  /** A time-limited signed URL into a private Store. */
+  | { mode: "signed"; expiresInSeconds: number };
+
 export type Platform = "ios" | "android";
 
 export const PLATFORMS: readonly Platform[] = ["ios", "android"];
@@ -65,7 +83,11 @@ export interface ReleaseLine {
 
 export interface VersionedReleaseState {
   state: ReleaseState;
-  /** An opaque token that changes on every write, such as an ETag. */
+  /**
+   * An opaque token, new on every write and never reused. A hash of the content alone, such as
+   * a plain S3 ETag, isn't enough: writing the same state twice would repeat it. Store a unique
+   * write id with the state, so its ETag changes too.
+   */
   version: string;
 }
 

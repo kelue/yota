@@ -33,7 +33,9 @@ export {
 } from "./server.ts";
 export type {
   AssetBlob,
+  AssetDeliveryMode,
   AssetReference,
+  AssetUrlDelivery,
   Platform,
   ReleaseLine,
   ReleaseState,
