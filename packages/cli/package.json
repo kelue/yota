@@ -9,6 +9,7 @@
     "yota": "./src/bin.ts"
   },
   "scripts": {
+    "build": "esbuild src/bin.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/yota.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -16,6 +17,7 @@
     "@yotajs/host-node": "workspace:*"
   },
   "devDependencies": {
-    "@yotajs/store-fs": "workspace:*"
+    "@yotajs/store-fs": "workspace:*",
+    "esbuild": "^0.28.2"
   }
 }

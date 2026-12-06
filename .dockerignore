@@ -1,0 +1,14 @@
+# Only package manifests and sources go into the build.
+**/node_modules
+**/dist
+**/coverage
+.git
+.github
+.claude
+e2e
+docs
+plans
+keys
+*.pem
+.env
+.env.*
