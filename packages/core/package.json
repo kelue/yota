@@ -1,0 +1,14 @@
+{
+  "name": "@yota/core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Runtime-agnostic Expo Updates protocol server: request handling, signing, Publisher and Store contract",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}

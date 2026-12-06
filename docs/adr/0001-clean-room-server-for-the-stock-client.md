@@ -1,0 +1,3 @@
+# Clean-room server for the stock `expo-updates` client
+
+yota implements only the server side of the public Expo Updates protocol (v1) and leaves the `expo-updates` client untouched: adopting yota is a config change (`updates.url` plus code signing settings) and a new store build, never a JS or native code change. We rejected forking or wrapping the client because every adopter would then carry a patched native module through each Expo SDK upgrade. The project started as a closed internal implementation, so this codebase is written clean-room from the public protocol spec and Expo's public docs. Code from closed-source OTA implementations stays out of this repository so the MIT license stays clean.
