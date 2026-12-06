@@ -112,9 +112,15 @@ export async function publish(options: PublishOptions): Promise<PublishResult> {
   }
   await store.putUpdate(releaseLine, update);
 
-  const releaseState: ReleaseState = options.paused
-    ? { status: "paused", head: update.id, pausedAt: new Date().toISOString() }
-    : { status: "live", head: update.id };
+  let releaseState: ReleaseState;
+  if (!options.paused) {
+    releaseState = { status: "live", head: update.id };
+  } else if (previousReleaseState?.status === "paused") {
+    // Still the same pause: only the Head changes, not when or why it started.
+    releaseState = { ...previousReleaseState, head: update.id };
+  } else {
+    releaseState = { status: "paused", head: update.id, pausedAt: new Date().toISOString() };
+  }
   await store.putReleaseState(releaseLine, releaseState);
   return {
     releaseLine,

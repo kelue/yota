@@ -235,10 +235,10 @@ describe("publish and a Paused line", () => {
     expect(result.pauseLifted).toBe(false);
   });
 
-  test("publishing paused onto a Paused line keeps it Paused with the new Head", async () => {
+  test("publishing paused onto a Paused line changes only the Head, keeping when and why", async () => {
     const { store } = setup();
     await publish({ store, releaseLine, expoExport: fixtureExport() });
-    await pause({ store, releaseLine });
+    const paused = await pause({ store, releaseLine, reason: "bad build" });
 
     const result = await publish({
       store,
@@ -248,7 +248,8 @@ describe("publish and a Paused line", () => {
     });
 
     expect(result.pauseLifted).toBe(false);
-    expect(result.releaseState).toMatchObject({ status: "paused", head: result.update.id });
+    expect(result.releaseState).toEqual({ ...paused.releaseState, head: result.update.id });
+    expect(await store.getReleaseState(releaseLine)).toEqual(result.releaseState);
   });
 });
 
