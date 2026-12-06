@@ -12,16 +12,19 @@ import { readFile } from "node:fs/promises";
 import { createServer as createHttpServer, type IncomingMessage } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { createMemoryStore, createServer, publish } from "../packages/core/src/index.ts";
 
-const here = dirname(new URL(import.meta.url).pathname);
+const here = dirname(fileURLToPath(import.meta.url));
 const { values: args } = parseArgs({
   options: {
     dist: { type: "string", default: join(here, "expo-app", "dist") },
     key: { type: "string", default: join(here, "expo-app", "signing", "private-key.pem") },
     port: { type: "string", default: "8787" },
     app: { type: "string", default: "e2e" },
+    // Must match `codeSigningMetadata.keyid` in the app config, whatever the App slug is.
+    "key-id": { type: "string", default: "e2e" },
     channel: { type: "string", default: "production" },
   },
 });
@@ -30,7 +33,9 @@ const dist = resolve(args.dist);
 const store = createMemoryStore();
 const handler = createServer({
   store,
-  apps: { [args.app]: { privateKey: await readFile(args.key, "utf8") } },
+  apps: {
+    [args.app]: { privateKey: await readFile(args.key, "utf8"), keyId: args["key-id"] },
+  },
 });
 
 async function publishExport(): Promise<void> {

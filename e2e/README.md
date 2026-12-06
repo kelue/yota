@@ -34,7 +34,7 @@ The first build generates `ios/` and `android/` from `app.config.ts`, and later 
 
 The screen's buttons drive `expo-updates` by hand: check, download, restart. **Show expo-updates log** prints the client's own log, which is where signature and download errors show up.
 
-`dev-server.ts` keeps Updates in memory, so restarting it forgets them. It's a stopgap until `yota serve` (#10) and `yota publish` (#12) exist. Its flags are `--dist`, `--key`, `--port`, `--app` and `--channel`.
+`dev-server.ts` keeps Updates in memory, so restarting it forgets them. It's a stopgap until `yota serve` (#10) and `yota publish` (#12) exist. Its flags are `--dist`, `--key`, `--port`, `--app`, `--key-id` and `--channel`. `--key-id` must match `codeSigningMetadata.keyid` in `app.config.ts` (`e2e`), even when `--app` is a different slug.
 
 ## What to check
 
