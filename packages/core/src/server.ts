@@ -1,6 +1,7 @@
 import { fromHex, toBase64, toBase64Url } from "./hash.ts";
 import { importPrivateKey, type PrivateKeyDer, parsePrivateKeyPem, sign } from "./keys.ts";
 import { buildMultipart, randomBoundary } from "./multipart.ts";
+import { negotiateFormat, type ResponseFormat } from "./negotiation.ts";
 import { type Directive, type Manifest, type ManifestAsset, PROTOCOL_VERSION } from "./protocol.ts";
 import { serializeDictionary } from "./sfv.ts";
 import type { AssetReference, Store } from "./store.ts";
@@ -145,21 +146,33 @@ async function updateCheck(request: Request, context: UpdateCheckContext): Promi
   if (!runtimeVersion) return updateCheckError(400, "expo-runtime-version is required");
   const channel = headers.get("expo-channel-name") || context.defaultChannel;
   const currentUpdateId = headers.get("expo-current-update-id")?.toLowerCase();
+  const format = negotiateFormat(headers.get("accept"));
+  if (format === undefined) {
+    return updateCheckError(
+      406,
+      "Accept multipart/mixed, application/expo+json or application/json",
+    );
+  }
 
   // Any expo-expect-signature means the device verifies, whatever the header's parameters say.
   const expectsSignature = headers.has("expo-expect-signature");
   const signingKey = expectsSignature ? context.signingKey : undefined;
-  if (expectsSignature && signingKey === undefined) {
-    context.logger({
-      level: "error",
-      app,
-      message: `The Update check expects a signature, but App "${app}" has no private key`,
-    });
-    return updateCheckError(500, "The server can't sign responses for this App");
-  }
   const respond = async (name: "manifest" | "directive", body: Manifest | Directive) => {
+    if (name === "directive" && format !== "multipart/mixed") {
+      // A JSON response is a bare Manifest; the protocol has no JSON form for a Directive.
+      return updateCheckError(406, "A Directive can only be sent as multipart/mixed");
+    }
+    // Checked only once there's a body to sign, so a 406 above never turns into a 500.
+    if (expectsSignature && signingKey === undefined) {
+      context.logger({
+        level: "error",
+        app,
+        message: `The Update check expects a signature, but App "${app}" has no private key`,
+      });
+      return updateCheckError(500, "The server can't sign responses for this App");
+    }
     try {
-      return await multipartResponse(name, body, signingKey);
+      return await encodeResponse(format, name, body, signingKey);
     } catch {
       // Only importing or using the key can fail here. The error may describe the key, so it
       // stays out of the log.
@@ -228,25 +241,31 @@ function updateCheckError(status: 400 | 406 | 500, message: string): Response {
   });
 }
 
-async function multipartResponse(
+/**
+ * Encodes the answer in the negotiated format: one multipart part, or for JSON the bare Manifest
+ * as the body. When signing, the signature goes on the part, or on the response for JSON.
+ */
+async function encodeResponse(
+  format: ResponseFormat,
   name: "manifest" | "directive",
   body: Manifest | Directive,
   signingKey: SigningKey | undefined,
 ): Promise<Response> {
   const json = JSON.stringify(body);
-  const partHeaders: Record<string, string> = {
-    "content-type": "application/json",
-    "content-disposition": `form-data; name="${name}"`,
-  };
-  if (signingKey) {
-    // The signature covers the exact UTF-8 bytes of the part body.
-    const signature = await sign(await signingKey.key(), new TextEncoder().encode(json));
-    partHeaders["expo-signature"] = serializeDictionary({
-      sig: toBase64(signature),
-      keyid: signingKey.keyId,
-      alg: "rsa-v1_5-sha256",
+  const signature: Record<string, string> = signingKey
+    ? { "expo-signature": await signatureHeader(json, signingKey) }
+    : {};
+  if (format !== "multipart/mixed") {
+    return new Response(json, {
+      status: 200,
+      headers: { ...UPDATE_CHECK_HEADERS, ...signature, "content-type": format },
     });
   }
+  const partHeaders = {
+    "content-type": "application/json",
+    "content-disposition": `form-data; name="${name}"`,
+    ...signature,
+  };
   const boundary = randomBoundary();
   const multipart = buildMultipart(boundary, [{ headers: partHeaders, body: json }]);
   return new Response(multipart, {
@@ -255,5 +274,15 @@ async function multipartResponse(
       ...UPDATE_CHECK_HEADERS,
       "content-type": `multipart/mixed; boundary=${boundary}`,
     },
+  });
+}
+
+/** `expo-signature` for a body: RSASSA-PKCS1-v1_5 over SHA-256 of its exact UTF-8 bytes. */
+async function signatureHeader(json: string, signingKey: SigningKey): Promise<string> {
+  const signature = await sign(await signingKey.key(), new TextEncoder().encode(json));
+  return serializeDictionary({
+    sig: toBase64(signature),
+    keyid: signingKey.keyId,
+    alg: "rsa-v1_5-sha256",
   });
 }

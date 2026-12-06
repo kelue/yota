@@ -26,6 +26,11 @@ export interface UpdateCheckOptions {
    * valid signature from this certificate and Key ID.
    */
   codeSigning?: CodeSigningOptions;
+  /**
+   * The `accept` header to send. Defaults to what devices send:
+   * `multipart/mixed,application/expo+json,application/json`.
+   */
+  accept?: string;
 }
 
 export interface CodeSigningOptions {
@@ -38,9 +43,20 @@ export interface CodeSigningOptions {
   keyId: string;
 }
 
-export type UpdateCheckResult =
-  | { type: "manifest"; manifest: Manifest; headers: Headers; part: MultipartPart }
-  | { type: "directive"; directive: ReceivedDirective; headers: Headers; part: MultipartPart };
+export type UpdateCheckResult = (
+  | { type: "manifest"; manifest: Manifest }
+  | { type: "directive"; directive: ReceivedDirective }
+) & {
+  /** How the server encoded the answer: one multipart part, or a bare JSON Manifest. */
+  format: "multipart" | "json";
+  /** The Update check response's headers. */
+  headers: Headers;
+  /**
+   * The signed unit: the multipart part, or for a JSON response the response itself, whose
+   * headers carry `expo-signature`.
+   */
+  part: MultipartPart;
+};
 
 /** A Directive as received: any `type`, with whatever parameters the server sent. */
 export interface ReceivedDirective {
@@ -54,14 +70,15 @@ export class VerificationError extends Error {
 }
 
 /**
- * Runs an Update check the way a device does and checks the answer: a well-formed multipart
- * response with the protocol headers and exactly one part, and for a Manifest, every Asset
- * downloaded and matched against its hash. Throws a VerificationError on the first problem.
+ * Runs an Update check the way a device does and checks the answer: the protocol headers, then
+ * either a well-formed multipart body with exactly one part or a bare JSON Manifest, the
+ * signature when one is expected, and for a Manifest, every Asset downloaded and matched against
+ * its hash. Throws a VerificationError on the first problem.
  */
 export async function verifyUpdateCheck(options: UpdateCheckOptions): Promise<UpdateCheckResult> {
   const send = options.fetch ?? fetch;
   const headers = new Headers({
-    accept: "multipart/mixed,application/expo+json,application/json",
+    accept: options.accept ?? "multipart/mixed,application/expo+json,application/json",
     "expo-protocol-version": "1",
     "expo-platform": options.platform,
     "expo-runtime-version": options.runtimeVersion,
@@ -86,28 +103,21 @@ export async function verifyUpdateCheck(options: UpdateCheckOptions): Promise<Up
   expectHeader(response.headers, "expo-protocol-version", "1");
   expectHeader(response.headers, "expo-sfv-version", "0");
 
-  const boundary = multipartBoundary(response.headers.get("content-type"));
-  if (boundary === undefined) {
-    throw new VerificationError(
-      `Expected a multipart/mixed response with a boundary, got ${response.headers.get("content-type")}`,
-    );
+  const contentType = response.headers.get("content-type");
+  const mediaType = contentType?.split(";")[0]?.trim().toLowerCase();
+  let format: UpdateCheckResult["format"];
+  let part: MultipartPart;
+  let name: string | undefined;
+  if (mediaType === "application/json" || mediaType === "application/expo+json") {
+    // A JSON response is a bare Manifest, with any signature in the response headers.
+    format = "json";
+    part = { headers: response.headers, body: await response.text() };
+    name = "manifest";
+  } else {
+    format = "multipart";
+    part = await readSinglePart(response, contentType);
+    name = dispositionName(part.headers.get("content-disposition"));
   }
-  let parts: MultipartPart[];
-  try {
-    parts = parseMultipart(await response.text(), boundary);
-  } catch (error) {
-    throw new VerificationError(`Malformed multipart body: ${(error as Error).message}`);
-  }
-  const [part, ...rest] = parts;
-  if (part === undefined || rest.length > 0) {
-    throw new VerificationError(`Expected exactly one part, got ${parts.length}`);
-  }
-
-  const mediaType = part.headers.get("content-type")?.split(";")[0]?.trim();
-  if (mediaType !== "application/json") {
-    throw new VerificationError(`Part content-type is ${part.headers.get("content-type")}`);
-  }
-  const name = dispositionName(part.headers.get("content-disposition"));
   if (options.codeSigning && publicKey) {
     await checkSignature(part, publicKey, options.codeSigning.keyId);
   }
@@ -121,14 +131,14 @@ export async function verifyUpdateCheck(options: UpdateCheckOptions): Promise<Up
       throw new VerificationError("Directive parameters is not an object");
     }
     const directive = body as unknown as ReceivedDirective;
-    return { type: "directive", directive, headers: response.headers, part };
+    return { type: "directive", directive, format, headers: response.headers, part };
   }
   if (name === "manifest") {
     const manifest = checkManifestShape(body, options.runtimeVersion);
     for (const asset of [manifest.launchAsset, ...manifest.assets]) {
       await checkAsset(send, asset);
     }
-    return { type: "manifest", manifest, headers: response.headers, part };
+    return { type: "manifest", manifest, format, headers: response.headers, part };
   }
   throw new VerificationError(`Unexpected part name: ${name}`);
 }
@@ -195,6 +205,34 @@ async function checkAsset(
 }
 
 const ALGORITHM = "rsa-v1_5-sha256";
+
+/** Reads a multipart/mixed body that must hold exactly one JSON part. */
+async function readSinglePart(
+  response: Response,
+  contentType: string | null,
+): Promise<MultipartPart> {
+  const boundary = multipartBoundary(contentType);
+  if (boundary === undefined) {
+    throw new VerificationError(
+      `Expected multipart/mixed with a boundary, or JSON, got ${contentType}`,
+    );
+  }
+  let parts: MultipartPart[];
+  try {
+    parts = parseMultipart(await response.text(), boundary);
+  } catch (error) {
+    throw new VerificationError(`Malformed multipart body: ${(error as Error).message}`);
+  }
+  const [part, ...rest] = parts;
+  if (part === undefined || rest.length > 0) {
+    throw new VerificationError(`Expected exactly one part, got ${parts.length}`);
+  }
+  const mediaType = part.headers.get("content-type")?.split(";")[0]?.trim();
+  if (mediaType !== "application/json") {
+    throw new VerificationError(`Part content-type is ${part.headers.get("content-type")}`);
+  }
+  return part;
+}
 
 /** Checks a part's `expo-signature` the way `expo-updates` does on device. */
 async function checkSignature(
