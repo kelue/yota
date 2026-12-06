@@ -1,0 +1,28 @@
+{
+  "name": "yota-e2e-app",
+  "version": "1.0.0",
+  "main": "index.ts",
+  "dependencies": {
+    "@expo-google-fonts/space-mono": "^0.4.2",
+    "expo": "~58.1.1",
+    "expo-build-properties": "~58.0.12",
+    "expo-font": "~58.0.12",
+    "expo-status-bar": "~58.0.5",
+    "expo-updates": "~58.0.23",
+    "react": "19.3.0",
+    "react-native": "0.88.1"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "typescript": "~6.0.3"
+  },
+  "scripts": {
+    "keys": "expo-updates codesigning:generate --key-output-directory signing --certificate-output-directory signing --certificate-validity-duration-years 10 --certificate-common-name \"yota e2e (test only)\"",
+    "ios:release": "expo run:ios --configuration Release",
+    "android:release": "expo run:android --variant release",
+    "export": "expo export --platform ios --platform android --output-dir dist && expo config --type public --json > dist/expo-config.json",
+    "start": "expo start",
+    "typecheck": "tsc --noEmit"
+  },
+  "private": true
+}

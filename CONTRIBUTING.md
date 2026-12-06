@@ -19,6 +19,8 @@ pnpm install
 pnpm check   # lint, typecheck, test
 ```
 
+To watch a real app take Updates from yota on a simulator, see [e2e/README.md](e2e/README.md).
+
 ## Making changes
 
 - **Tests.** Test behaviour through public interfaces: send a `Request` to the core handler and check the `Response`, or run the shared Store conformance suite against a new Store. Avoid tests that reach into internals. If you change behaviour, a test should show it.
