@@ -89,6 +89,20 @@ describe("content negotiation", () => {
     ["Application/JSON", "application/json"],
     ["*/*, multipart/mixed;q=0", "application/expo+json"],
     ["*/*;q=0.5, multipart/*;q=0, application/json", "application/json"],
+    // Media-range parameters must be satisfied (RFC 9110 section 12.5.1). JSON bodies are UTF-8.
+    ["application/json; charset=utf-8", "application/json"],
+    ['application/json;charset="UTF-8"', "application/json"],
+    ["application/json;profile=foo, application/expo+json;q=0.5", "application/expo+json"],
+    ["multipart/mixed;foo=bar, application/json", "application/json"],
+    ['application/expo+json;q=0.5, application/json;profile="a,b;c"', "application/expo+json"],
+    [
+      'application/expo+json;q=0.1, application/json;profile="a, application/json, b"',
+      "application/expo+json",
+    ],
+    [
+      "application/expo+json, application/expo+json;charset=utf-8;q=0, application/json;q=0.5",
+      "application/json",
+    ],
   ])("answers a Manifest as a JSON body when only JSON is acceptable: %s", async (accept, type) => {
     const { handler, updateId } = await publishedDeployment();
 
@@ -174,6 +188,10 @@ describe("content negotiation", () => {
     "multipart/mixed;q=0, application/json;q=0",
     "*/*;q=0",
     "*/*, multipart/mixed;q=0, application/json;q=0, application/expo+json;q=0",
+    "application/json;profile=foo",
+    "application/json;charset=iso-8859-1",
+    "multipart/mixed;boundary=abc",
+    'application/json;profile="unterminated',
   ])("a request that accepts none of the supported types gets 406: %j", async (accept) => {
     const { handler } = await publishedDeployment();
 

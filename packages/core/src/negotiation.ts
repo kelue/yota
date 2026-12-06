@@ -4,9 +4,21 @@ export type ResponseFormat = "multipart/mixed" | "application/expo+json" | "appl
 /** In order of preference when the client accepts several equally. */
 const JSON_FORMATS = ["application/expo+json", "application/json"] as const;
 
+/**
+ * The media-range parameters each response satisfies. JSON bodies are always UTF-8, so a range
+ * asking for that charset matches them. Any other parameter makes a range match nothing yota sends.
+ */
+const SATISFIED_PARAMETERS: Record<ResponseFormat, Record<string, string>> = {
+  "multipart/mixed": {},
+  "application/expo+json": { charset: "utf-8" },
+  "application/json": { charset: "utf-8" },
+};
+
 interface MediaRange {
   type: string;
   subtype: string;
+  /** Names and values lowercased, quotes removed. */
+  parameters: Map<string, string>;
   q: number;
 }
 
@@ -32,36 +44,106 @@ export function negotiateFormat(accept: string | null): ResponseFormat | undefin
   return best;
 }
 
+const TOKEN = /^[a-z0-9!#$%&'*+.^_`|~-]+$/i;
+
+/** Parses the header, skipping any media range that doesn't parse. */
 function parseAccept(accept: string): MediaRange[] {
   const ranges: MediaRange[] = [];
-  for (const entry of accept.split(",")) {
-    const [mediaRange = "", ...params] = entry.split(";");
-    const match = /^\s*([a-z0-9!#$&^_.+-]+|\*)\/([a-z0-9!#$&^_.+-]+|\*)\s*$/i.exec(mediaRange);
-    if (!match) continue;
-    const [, type = "", subtype = ""] = match;
-    if (type === "*" && subtype !== "*") continue;
-    let q = 1;
-    for (const param of params) {
-      const [name = "", value = ""] = param.split("=").map((part) => part.trim());
-      if (name.toLowerCase() !== "q") continue;
-      q = /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/.test(value) ? Number(value) : Number.NaN;
-    }
-    if (Number.isNaN(q)) continue;
-    ranges.push({ type: type.toLowerCase(), subtype: subtype.toLowerCase(), q });
+  for (const entry of splitOutsideQuotes(accept, ",")) {
+    const range = parseMediaRange(entry);
+    if (range) ranges.push(range);
   }
   return ranges;
 }
 
-/** The q-value of the most specific range that matches the media type, or 0 if none does. */
-function quality(ranges: MediaRange[], mediaType: string): number {
-  const [type, subtype] = mediaType.split("/");
+function parseMediaRange(entry: string): MediaRange | undefined {
+  const [mediaRange = "", ...rawParameters] = splitOutsideQuotes(entry, ";");
+  const [type = "", subtype = "", ...extra] = mediaRange.trim().toLowerCase().split("/");
+  if (extra.length > 0 || !TOKEN.test(type) || !TOKEN.test(subtype)) return undefined;
+  if (type === "*" && subtype !== "*") return undefined;
+
+  const parameters = new Map<string, string>();
+  let q = 1;
+  for (const raw of rawParameters) {
+    const separator = raw.indexOf("=");
+    if (separator === -1) return undefined;
+    const name = raw.slice(0, separator).trim().toLowerCase();
+    const value = unquote(raw.slice(separator + 1).trim());
+    if (!TOKEN.test(name) || value === undefined) return undefined;
+    if (name === "q") {
+      if (!/^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/.test(value)) return undefined;
+      q = Number(value);
+      // The weight ends the media range; anything after it isn't a media-range parameter.
+      break;
+    }
+    parameters.set(name, value.toLowerCase());
+  }
+  return { type, subtype, parameters, q };
+}
+
+/** A token as is, or a quoted string without its quotes and escapes. `undefined` if malformed. */
+function unquote(value: string): string | undefined {
+  if (!value.startsWith('"')) return TOKEN.test(value) ? value : undefined;
+  if (value.length < 2 || !value.endsWith('"')) return undefined;
+  let text = "";
+  for (let i = 1; i < value.length - 1; i++) {
+    const char = value[i];
+    if (char === "\\") {
+      i++;
+      if (i >= value.length - 1) return undefined;
+      text += value[i];
+    } else if (char === '"') {
+      return undefined;
+    } else {
+      text += char;
+    }
+  }
+  return text;
+}
+
+/** Splits on a separator, except inside quoted strings. An unterminated quote runs to the end. */
+function splitOutsideQuotes(text: string, separator: string): string[] {
+  const pieces: string[] = [];
+  let current = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i] as string;
+    if (quoted && char === "\\" && i + 1 < text.length) {
+      current += char + text[++i];
+      continue;
+    }
+    if (char === '"') quoted = !quoted;
+    if (char === separator && !quoted) {
+      pieces.push(current);
+      current = "";
+    } else {
+      current += char;
+    }
+  }
+  pieces.push(current);
+  return pieces;
+}
+
+/**
+ * The q-value of the most specific range that matches the format, or 0 if none does. A range
+ * matches only if the format satisfies every one of its parameters. Specificity ranks the type
+ * first (exact, then `type/*`, then `*\/*`) and then the number of parameters.
+ */
+function quality(ranges: MediaRange[], format: ResponseFormat): number {
+  const [type, subtype] = format.split("/");
+  const satisfied = SATISFIED_PARAMETERS[format];
   let best: { specificity: number; q: number } | undefined;
   for (const range of ranges) {
-    let specificity: number;
-    if (range.type === type && range.subtype === subtype) specificity = 2;
-    else if (range.type === type && range.subtype === "*") specificity = 1;
-    else if (range.type === "*" && range.subtype === "*") specificity = 0;
+    let level: number;
+    if (range.type === type && range.subtype === subtype) level = 2;
+    else if (range.type === type && range.subtype === "*") level = 1;
+    else if (range.type === "*" && range.subtype === "*") level = 0;
     else continue;
+    const matches = [...range.parameters].every(
+      ([name, value]) => Object.hasOwn(satisfied, name) && satisfied[name] === value,
+    );
+    if (!matches) continue;
+    const specificity = level * 100 + range.parameters.size;
     if (best === undefined || specificity > best.specificity) best = { specificity, q: range.q };
   }
   return best?.q ?? 0;
