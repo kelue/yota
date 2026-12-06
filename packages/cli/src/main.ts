@@ -103,7 +103,7 @@ async function serve(args: string[], env: Env): Promise<number> {
   let host: Awaited<ReturnType<typeof startNodeHost>>;
   try {
     const config = configFromEnv(env);
-    const handler = await createHandler(config);
+    const handler = await createHandler(config, { env });
     host = await startNodeHost({
       handler,
       port,

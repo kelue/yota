@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@yotajs/core": "workspace:*",
-    "@yotajs/store-fs": "workspace:*"
+    "@yotajs/store-fs": "workspace:*",
+    "@yotajs/store-s3": "workspace:*"
   }
 }

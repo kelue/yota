@@ -1,0 +1,17 @@
+{
+  "name": "@yotajs/store-s3",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A yota Store for AWS S3 and S3-compatible services, over SigV4-signed fetch",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test"
+  },
+  "dependencies": {
+    "@yotajs/core": "workspace:*"
+  }
+}

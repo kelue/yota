@@ -19,6 +19,16 @@ pnpm install
 pnpm check   # lint, typecheck, test
 ```
 
+The S3-compatible Store's tests need an S3 service and are skipped without one. CI runs them against MinIO; to run them locally:
+
+```bash
+docker run -d --name yota-minio -p 9000:9000 \
+  -e MINIO_ROOT_USER=yotatest -e MINIO_ROOT_PASSWORD=yotatestsecret \
+  -e MINIO_DEFAULT_BUCKETS=yota-test bitnamilegacy/minio:2025.7.23-debian-12-r5
+YOTA_TEST_S3_ENDPOINT=http://localhost:9000 YOTA_TEST_S3_BUCKET=yota-test \
+  YOTA_TEST_S3_ACCESS_KEY_ID=yotatest YOTA_TEST_S3_SECRET_ACCESS_KEY=yotatestsecret pnpm check
+```
+
 To watch a real app take Updates from yota on a simulator, see [e2e/README.md](e2e/README.md).
 
 ## Making changes

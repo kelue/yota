@@ -81,7 +81,7 @@ export async function publishCommand(args: string[], env: Env, usage: string): P
     const gitCommit = string("git-commit") ?? (await detectGitCommit(appDir));
     const message = string("message");
 
-    const store = openStore(config.store);
+    const store = openStore(config.store, env);
     const results: PublishResult[] = [];
     for (const [runtimeVersion, group] of byRuntimeVersion) {
       results.push(
