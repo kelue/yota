@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   createMemoryStore,
   createServer,
+  history,
   pause,
   publish,
   type ReleaseStateChange,
@@ -116,14 +117,20 @@ describe("racing Publisher operations", () => {
     const winner = won[0]?.value;
     expect((await memory.getReleaseState(releaseLine))?.state).toEqual(winner?.releaseState);
     expect(await deviceSees(memory)).toBe(winner?.update.id);
+    // The loser's Update record was written before the race was lost: an orphan in history.
+    const { updates } = await history({ store: memory, releaseLine });
+    expect(updates).toHaveLength(3);
+    expect(updates.map((update) => update.message).sort()).toEqual([undefined, "a", "b"].sort());
   });
 
   test.each([
-    ["pause", async (_store: Store) => {}, (store: Store) => pause({ store, releaseLine })],
+    // The last column is how many Update records the race writes, winner's and loser's alike.
+    ["pause", async (_store: Store) => {}, (store: Store) => pause({ store, releaseLine }), 1],
     [
       "resume",
       (store: Store) => pause({ store, releaseLine }),
       (store: Store) => resume({ store, releaseLine }),
+      1,
     ],
     [
       "rollback to an Update",
@@ -132,15 +139,17 @@ describe("racing Publisher operations", () => {
         const [first] = await store.listUpdates(releaseLine);
         return rollBackToUpdate({ store, releaseLine, updateId: first?.id ?? "" });
       },
+      2,
     ],
     [
       "rollback to embedded",
       async (_store: Store) => {},
       (store: Store) => rollBackToEmbedded({ store, releaseLine }),
+      1,
     ],
   ])(
-    "%s racing a publish: exactly one wins, and the loser changes nothing",
-    async (_, arrange, act) => {
+    "%s racing a publish: exactly one wins, and the loser leaves the Release state alone",
+    async (_, arrange, act, recordsWritten) => {
       const memory = createMemoryStore();
       await publish({ store: memory, releaseLine, expoExport: fixtureExport() });
       await arrange(memory);
@@ -158,6 +167,9 @@ describe("racing Publisher operations", () => {
       expect((await memory.getReleaseState(releaseLine))?.state).toEqual(
         won[0]?.value.releaseState,
       );
+      // Whichever side lost, an Update record it wrote stays in history as an orphan.
+      const { updates } = await history({ store: memory, releaseLine });
+      expect(updates).toHaveLength(1 + recordsWritten);
     },
   );
 });
