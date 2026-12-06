@@ -45,6 +45,28 @@ Settings come from `yota.config.json` in the current directory (or `--config <fi
 
 `yota publish` exits 0 on success, 1 when a step fails (with the step's error), and 2 when an option is missing or wrong.
 
+## Stopping and rolling back: `pause`, `resume`, `rollback`, `history`
+
+These commands act on one Release line, named by App, Channel and Runtime version. `--runtime-version` is required. `--app` and `--channel` default as for `yota publish`, and settings load the same way: `yota.config.json` or `--config`, then `YOTA_*` variables, then flags.
+
+```bash
+yota history  --runtime-version 1.0.0
+yota pause    --runtime-version 1.0.0 --reason "crash on launch in 2.3.1"
+yota resume   --runtime-version 1.0.0
+yota rollback --runtime-version 1.0.0 --to 2f6c…  --message "back to 2.3.0"
+yota rollback --runtime-version 1.0.0 --embedded
+```
+
+- `pause` stops a bad Update from spreading. Devices get "no update available" and keep whatever they run. Pausing a Paused line changes nothing.
+- `resume` offers the Head again. Resuming a Live line changes nothing.
+- `rollback --to <update-id>` Republishes an earlier Update from this Release line as a new Update, which becomes the Head. Devices accept it even if they already ran the bad Update (ADR 0004).
+- `rollback --embedded` tells devices to discard downloaded Updates and run the one built into the store binary. Publishing again makes the line Live.
+- `history` lists the line's Updates newest first, with their messages, commits and Republish sources, and marks the Head and the current Release state. Use it to pick a rollback target.
+
+With `--json`, each command prints one object with `ok`, the `releaseLine`, the `releaseState` and the `previousReleaseState`. `pause` and `resume` add `changed`, a rollback to an Update adds the new `update`, and `history` gives the `updates`. Nothing is ever deleted.
+
+Each command exits 0 on success, no-ops included. It exits 1 when the operation isn't allowed, with the error naming the current Release state (for example "nothing has been published", or "it's Rolled back to embedded"), or when another operation changed the line at the same time. It exits 2 when an option is missing or wrong.
+
 ## `yota serve`
 
 Runs the Node Host, configured by the `YOTA_*` environment variables in [configuration.md](configuration.md).

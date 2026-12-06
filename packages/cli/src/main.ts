@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { ConfigError, configFromEnv, type Platform, verifyUpdateCheck } from "@yotajs/core";
 import { createHandler, startNodeHost } from "@yotajs/host-node";
 import { publishCommand } from "./publish.ts";
+import { historyCommand, pauseCommand, resumeCommand, rollbackCommand } from "./release-line.ts";
 
 const USAGE = `Usage: yota <command> [options]
 
@@ -26,6 +27,20 @@ Commands:
            --app-dir <dir>              The app directory (default: the current one)
            --config <file>              The config file (default: ./yota.config.json if present)
            --json                       Print the result as JSON
+
+  pause    Pause a Release line: devices get nothing new and keep what they run.
+           --reason <text>              Why, for the history
+  resume   Resume a Paused Release line, offering its Head again.
+  rollback Roll a Release line back, either to an earlier Update (by Republishing it) or
+           to the Embedded update.
+           --to <update-id>             The earlier Update to Republish
+           --embedded                   Tell devices to run their Embedded update
+           --message <text>             Why, for the history (with --to)
+  history  List a Release line's Updates, newest first, with its Release state and Head.
+
+           These four name the Release line with --runtime-version <version> (required),
+           --app and --channel, and load settings like publish (--config, YOTA_*). Each
+           takes --json.
 
   serve    Run the Node Host, configured by YOTA_* environment variables.
            --port <port>   Port to listen on (default: YOTA_PORT, then PORT, then 3000)
@@ -58,6 +73,10 @@ export async function main(args: string[], env: Env): Promise<number> {
   }
   if (command === "serve") return serve(rest, env);
   if (command === "publish") return publishCommand(rest, env, USAGE);
+  if (command === "pause") return pauseCommand(rest, env, USAGE);
+  if (command === "resume") return resumeCommand(rest, env, USAGE);
+  if (command === "rollback") return rollbackCommand(rest, env, USAGE);
+  if (command === "history") return historyCommand(rest, env, USAGE);
   if (command === "verify") return verify(rest);
   process.stderr.write(command ? `Unknown command: ${command}\n\n${USAGE}` : USAGE);
   return 2;
