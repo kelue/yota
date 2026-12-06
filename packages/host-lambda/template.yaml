@@ -2,7 +2,7 @@ AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: >-
   yota on AWS Lambda: the Lambda Host behind an HTTP API, serving Updates from a private S3
-  bucket. Build dist/yota-lambda.zip first (pnpm --filter @yotajs/host-lambda build), then
+  bucket. Build build/yota-lambda.zip first (pnpm --filter @yotajs/host-lambda zip), then
   `sam deploy --guided`.
 
 Parameters:
@@ -107,7 +107,7 @@ Resources:
   Server:
     Type: AWS::Serverless::Function
     Properties:
-      CodeUri: dist/yota-lambda.zip
+      CodeUri: build/yota-lambda.zip
       Handler: index.handler
       Runtime: nodejs24.x
       Architectures: [arm64]

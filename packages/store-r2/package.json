@@ -1,12 +1,31 @@
 {
   "name": "@yotajs/store-r2",
   "version": "0.0.0",
-  "private": true,
   "description": "A yota Store on a Cloudflare R2 binding, for the Worker Host",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kelue/yota.git",
+    "directory": "packages/store-r2"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
   },
   "scripts": {
     "typecheck": "tsc --noEmit && tsc --noEmit -p test && tsc --noEmit -p test/worker-types"

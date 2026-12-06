@@ -1,13 +1,36 @@
 {
   "name": "@yotajs/store-s3",
   "version": "0.0.0",
-  "private": true,
   "description": "A yota Store for AWS S3 and S3-compatible services, over SigV4-signed fetch",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kelue/yota.git",
+    "directory": "packages/store-s3"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./layout": "./src/layout.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./layout": {
+        "types": "./dist/layout.d.ts",
+        "default": "./dist/layout.js"
+      }
+    }
   },
   "scripts": {
     "typecheck": "tsc --noEmit && tsc --noEmit -p test"

@@ -1,5 +1,5 @@
 // Builds the Lambda artifact: the Lambda Host and everything it imports bundled into one ES
-// module, `index.mjs`, zipped as `dist/yota-lambda.zip`. Lambda runs it with the handler
+// module, `index.mjs`, zipped as `build/yota-lambda.zip`. Lambda runs it with the handler
 // `index.handler`. The zip is reproducible: the same source gives the same bytes.
 //
 //   node scripts/build.ts [--out-dir <dir>]
@@ -12,7 +12,7 @@ import { build } from "esbuild";
 
 const { values } = parseArgs({ options: { "out-dir": { type: "string" } } });
 const packageDir = resolve(import.meta.dirname, "..");
-const outDir = resolve(values["out-dir"] ?? join(packageDir, "dist"));
+const outDir = resolve(values["out-dir"] ?? join(packageDir, "build"));
 
 const result = await build({
   entryPoints: [join(packageDir, "src/index.ts")],
