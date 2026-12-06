@@ -61,6 +61,7 @@ export type {
   VersionedReleaseState,
 } from "./store.ts";
 export {
+  type AssetDownload,
   type CodeSigningOptions,
   type ReceivedDirective,
   type UpdateCheckOptions,

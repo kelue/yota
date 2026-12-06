@@ -1,8 +1,9 @@
 // The `yota` command. Each command is a thin layer over the core and the Hosts: it parses
 // arguments, reads configuration and formats output.
 
+import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { ConfigError, configFromEnv } from "@yotajs/core";
+import { ConfigError, configFromEnv, type Platform, verifyUpdateCheck } from "@yotajs/core";
 import { createHandler, startNodeHost } from "@yotajs/host-node";
 
 const USAGE = `Usage: yota <command> [options]
@@ -11,6 +12,19 @@ Commands:
   serve    Run the Node Host, configured by YOTA_* environment variables.
            --port <port>   Port to listen on (default: YOTA_PORT, then PORT, then 3000)
            --host <host>   Address to listen on (default: YOTA_HOST, then 0.0.0.0)
+
+  verify   Run an Update check against a server as a device would, then check the
+           signature and download every Asset to check its hash. Exits 1 on any mismatch.
+           --url <url>                  The server, with its base path if it has one
+           --app <slug>                 The App
+           --platform <ios|android>     The device's Platform
+           --runtime-version <version>  The device's Runtime version
+           --channel <channel>          The device's Channel (default: the server's)
+           --certificate <file>         The App's certificate (or public key) PEM. Without
+                                        it, the check is unsigned
+           --key-id <id>                The Key ID the device expects (default: the App slug)
+           --current-update-id <id>     The Update the device runs
+           --json                       Print the result as JSON
 
 Configuration: docs/configuration.md
 `;
@@ -25,6 +39,7 @@ export async function main(args: string[], env: Env): Promise<number> {
     return 0;
   }
   if (command === "serve") return serve(rest, env);
+  if (command === "verify") return verify(rest);
   process.stderr.write(command ? `Unknown command: ${command}\n\n${USAGE}` : USAGE);
   return 2;
 }
@@ -80,4 +95,138 @@ async function serve(args: string[], env: Env): Promise<number> {
 
 function log(entry: Record<string, unknown>): void {
   process.stdout.write(`${JSON.stringify(entry)}\n`);
+}
+
+async function verify(args: string[]): Promise<number> {
+  let flags: Record<string, string | boolean | undefined>;
+  try {
+    flags = parseArgs({
+      args,
+      options: {
+        url: { type: "string" },
+        app: { type: "string" },
+        platform: { type: "string" },
+        "runtime-version": { type: "string" },
+        channel: { type: "string" },
+        certificate: { type: "string" },
+        "key-id": { type: "string" },
+        "current-update-id": { type: "string" },
+        json: { type: "boolean", default: false },
+      },
+      strict: true,
+    }).values;
+  } catch (error) {
+    process.stderr.write(`yota verify: ${(error as Error).message}\n\n${USAGE}`);
+    return 2;
+  }
+  const string = (name: string) =>
+    typeof flags[name] === "string" ? (flags[name] as string) : undefined;
+  const missing = ["url", "app", "platform", "runtime-version"].filter((name) => !string(name));
+  if (missing.length > 0) {
+    const list = missing.map((name) => `--${name}`).join(", ");
+    process.stderr.write(`yota verify: missing ${list}\n\n${USAGE}`);
+    return 2;
+  }
+  const platform = string("platform");
+  if (platform !== "ios" && platform !== "android") {
+    process.stderr.write(`yota verify: --platform must be ios or android\n\n${USAGE}`);
+    return 2;
+  }
+  const app = string("app") as string;
+  const runtimeVersion = string("runtime-version") as string;
+  const channel = string("channel");
+  const keyId = string("key-id") ?? app;
+  const json = flags.json === true;
+  const manifestUrl = `${(string("url") as string).replace(/\/+$/, "")}/${encodeURIComponent(app)}/manifest`;
+  const device = `${app} on ${platform}, Runtime version ${runtimeVersion}, Channel ${channel ?? "(server default)"}`;
+
+  const fail = (message: string): number => {
+    if (json) process.stdout.write(`${JSON.stringify({ ok: false, error: message })}\n`);
+    process.stderr.write(`✗ ${device}: ${message}\n`);
+    return 1;
+  };
+
+  let certificate: string | undefined;
+  const certificateFile = string("certificate");
+  if (certificateFile !== undefined) {
+    try {
+      certificate = await readFile(certificateFile, "utf8");
+    } catch (error) {
+      return fail(
+        `can't read ${certificateFile}: ${(error as NodeJS.ErrnoException).code ?? "error"}`,
+      );
+    }
+  }
+
+  let result: Awaited<ReturnType<typeof verifyUpdateCheck>>;
+  try {
+    result = await verifyUpdateCheck({
+      url: manifestUrl,
+      platform: platform as Platform,
+      runtimeVersion,
+      ...(channel === undefined ? {} : { channel }),
+      ...(string("current-update-id")
+        ? { currentUpdateId: string("current-update-id") as string }
+        : {}),
+      ...(certificate === undefined ? {} : { codeSigning: { certificate, keyId } }),
+    });
+  } catch (error) {
+    // fetch reports an unreachable server as "fetch failed", with the reason in `cause`.
+    const cause = (error as Error).cause as Error | undefined;
+    const reason = cause?.message
+      ? `${(error as Error).message}: ${cause.message}`
+      : (error as Error).message;
+    return fail(error instanceof TypeError ? `couldn't reach ${manifestUrl}: ${reason}` : reason);
+  }
+
+  const signed = certificate !== undefined;
+  const signedLine = signed
+    ? `  signed with Key ID "${keyId}", verified against ${certificateFile}`
+    : "  unsigned: pass --certificate to check the signature as a device with code signing would";
+  if (result.type === "manifest") {
+    const { manifest, downloads } = result;
+    const bytes = downloads.reduce((total, download) => total + download.size, 0);
+    if (json) {
+      report({
+        ok: true,
+        outcome: "manifest",
+        updateId: manifest.id,
+        createdAt: manifest.createdAt,
+        signed,
+        ...(signed ? { keyId } : {}),
+        assets: { count: downloads.length, bytes },
+      });
+    } else {
+      process.stdout.write(
+        `✓ ${device}: Update ${manifest.id} (created ${manifest.createdAt})\n${signedLine}\n` +
+          `  ${downloads.length} Assets, ${bytes} bytes, downloaded and verified\n`,
+      );
+    }
+    return 0;
+  }
+
+  const { directive } = result;
+  const commitTime = directive.parameters?.commitTime;
+  if (json) {
+    report({
+      ok: true,
+      outcome: directive.type,
+      ...(typeof commitTime === "string" ? { commitTime } : {}),
+      signed,
+      ...(signed ? { keyId } : {}),
+    });
+  } else {
+    const answer =
+      directive.type === "noUpdateAvailable"
+        ? "no update available"
+        : directive.type === "rollBackToEmbedded"
+          ? `roll back to the Embedded update (commit time ${String(commitTime)})`
+          : `Directive ${directive.type}`;
+    process.stdout.write(`✓ ${device}: ${answer}\n${signedLine}\n`);
+  }
+  return 0;
+}
+
+function report(result: Record<string, unknown>): void {
+  process.stdout.write(`${JSON.stringify(result)}\n`);
 }
