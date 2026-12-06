@@ -114,3 +114,26 @@ describe("the Manifest for each Platform", () => {
     }
   });
 });
+
+describe("the verifier's report of a Manifest", () => {
+  test("lists every Asset it downloaded, with its size", async () => {
+    const { store, handler } = deployment();
+    await publish({ store, releaseLine, expoExport: fixtureExport() });
+    const { fileMetadata } = await fixtureMetadata();
+
+    const result = await verifyUpdateCheck({
+      fetch: handler,
+      url: manifestUrl(),
+      platform: "ios",
+      runtimeVersion: "1.0.0",
+    });
+
+    if (result.type !== "manifest") throw new Error("expected a Manifest");
+    const expected = [];
+    for (const path of [fileMetadata.ios.bundle, ...fileMetadata.ios.assets.map((a) => a.path)]) {
+      const bytes = await fixtureFile(path);
+      expected.push({ key: md5Hex(bytes), size: bytes.length });
+    }
+    expect(result.downloads).toEqual(expected);
+  });
+});

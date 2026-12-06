@@ -44,7 +44,12 @@ export interface CodeSigningOptions {
 }
 
 export type UpdateCheckResult = (
-  | { type: "manifest"; manifest: Manifest }
+  | {
+      type: "manifest";
+      manifest: Manifest;
+      /** Every Asset downloaded and checked, launch Asset first, in Manifest order. */
+      downloads: AssetDownload[];
+    }
   | { type: "directive"; directive: ReceivedDirective }
 ) & {
   /** How the server encoded the answer: one multipart part, or a bare JSON Manifest. */
@@ -57,6 +62,12 @@ export type UpdateCheckResult = (
    */
   part: MultipartPart;
 };
+
+export interface AssetDownload {
+  key: string;
+  /** Bytes downloaded. */
+  size: number;
+}
 
 /** A Directive as received: any `type`, with whatever parameters the server sent. */
 export interface ReceivedDirective {
@@ -135,10 +146,11 @@ export async function verifyUpdateCheck(options: UpdateCheckOptions): Promise<Up
   }
   if (name === "manifest") {
     const manifest = checkManifestShape(body, options.runtimeVersion);
+    const downloads: AssetDownload[] = [];
     for (const asset of [manifest.launchAsset, ...manifest.assets]) {
-      await checkAsset(send, asset);
+      downloads.push(await checkAsset(send, asset));
     }
-    return { type: "manifest", manifest, format, headers: response.headers, part };
+    return { type: "manifest", manifest, downloads, format, headers: response.headers, part };
   }
   throw new VerificationError(`Unexpected part name: ${name}`);
 }
@@ -186,7 +198,7 @@ function checkAssetShape(asset: unknown, where: string): void {
 async function checkAsset(
   send: (request: Request) => Promise<Response>,
   asset: Manifest["launchAsset"],
-): Promise<void> {
+): Promise<AssetDownload> {
   const response = await send(new Request(asset.url, { headers: { accept: asset.contentType } }));
   if (response.status !== 200) {
     throw new VerificationError(`Asset ${asset.key} answered with status ${response.status}`);
@@ -202,6 +214,7 @@ async function checkAsset(
   if (hash !== asset.hash) {
     throw new VerificationError(`Asset ${asset.key} has hash ${hash}, expected ${asset.hash}`);
   }
+  return { key: asset.key, size: bytes.length };
 }
 
 const ALGORITHM = "rsa-v1_5-sha256";
