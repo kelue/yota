@@ -200,6 +200,12 @@ importers:
 
   packages/core: {}
 
+  packages/store-fs:
+    dependencies:
+      '@yotajs/core':
+        specifier: workspace:*
+        version: link:../core
+
 packages:
 
   '@biomejs/biome@2.6.10':
