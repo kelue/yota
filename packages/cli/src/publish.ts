@@ -3,29 +3,17 @@
 // version through the core Publisher.
 
 import { execFile } from "node:child_process";
-import { access, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
-import {
-  ConfigError,
-  configOverridesFromEnv,
-  type ExportReader,
-  type Platform,
-  type PublishResult,
-  publish,
-  type ReleaseState,
-  validateConfig,
-  type YotaConfig,
-} from "@yotajs/core";
+import { type ExportReader, type Platform, type PublishResult, publish } from "@yotajs/core";
 import { openStore } from "@yotajs/host-node";
+import { CommandError, chooseApp, describeState, isObject, loadConfig } from "./settings.ts";
 
 const exec = promisify(execFile);
 
 type Env = Record<string, string | undefined>;
-
-/** A failure the operator can act on, reported without a stack trace. */
-class PublishError extends Error {}
 
 export async function publishCommand(args: string[], env: Env, usage: string): Promise<number> {
   let flags: Record<string, string | boolean | undefined>;
@@ -65,16 +53,7 @@ export async function publishCommand(args: string[], env: Env, usage: string): P
   let temporaryExport: string | undefined;
   try {
     const config = await loadConfig(string("config"), env);
-    const slugs = Object.keys(config.apps);
-    const app = string("app") ?? (slugs.length === 1 ? slugs[0] : undefined);
-    if (app === undefined) {
-      throw new PublishError(`Pass --app: the configuration lists ${slugs.join(", ")}`);
-    }
-    if (!slugs.includes(app)) {
-      throw new PublishError(
-        `"${app}" isn't one of the configured Apps (${slugs.join(", ")}). Add it to YOTA_APPS or the config file`,
-      );
-    }
+    const app = chooseApp(config, string("app"));
     const channel = string("channel") ?? config.defaultChannel;
     const appDir = resolve(string("app-dir") ?? process.cwd());
     const requested: Platform[] =
@@ -130,46 +109,6 @@ export async function publishCommand(args: string[], env: Env, usage: string): P
   }
 }
 
-/** The config file, then `YOTA_*` variables, each laid over the one before. */
-async function loadConfig(file: string | undefined, env: Env): Promise<YotaConfig> {
-  let fromFile: unknown = {};
-  const path = file ?? "yota.config.json";
-  const exists = await access(path).then(
-    () => true,
-    () => false,
-  );
-  if (file !== undefined && !exists) throw new PublishError(`No config file at ${file}`);
-  if (exists) {
-    try {
-      fromFile = JSON.parse(await readFile(path, "utf8"));
-    } catch (error) {
-      throw new PublishError(`Can't read ${path}: ${(error as Error).message}`);
-    }
-  }
-  try {
-    return validateConfig(merge(fromFile, configOverridesFromEnv(env)));
-  } catch (error) {
-    if (error instanceof ConfigError) {
-      throw new PublishError(
-        `${error.message}\nSet it in ${exists ? path : "yota.config.json"} or with YOTA_* variables (docs/configuration.md)`,
-      );
-    }
-    throw error;
-  }
-}
-
-/** Objects merge key by key; anything else in `over` replaces what's in `under`. */
-function merge(under: unknown, over: unknown): unknown {
-  if (!isObject(under) || !isObject(over)) return over === undefined ? under : over;
-  const merged: Record<string, unknown> = { ...under };
-  for (const [key, value] of Object.entries(over)) merged[key] = merge(under[key], value);
-  return merged;
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function exportReader(dir: string): ExportReader {
   return {
     async readFile(path) {
@@ -183,11 +122,11 @@ async function exportedPlatforms(reader: ExportReader, requested: Platform[]): P
   try {
     metadata = JSON.parse(new TextDecoder().decode(await reader.readFile("metadata.json")));
   } catch (error) {
-    throw new PublishError(`The export has no readable metadata.json: ${(error as Error).message}`);
+    throw new CommandError(`The export has no readable metadata.json: ${(error as Error).message}`);
   }
   const available = requested.filter((platform) => metadata.fileMetadata?.[platform] !== undefined);
   if (available.length === 0) {
-    throw new PublishError(`The export has no bundle for ${requested.join(" or ")}`);
+    throw new CommandError(`The export has no bundle for ${requested.join(" or ")}`);
   }
   return available;
 }
@@ -199,7 +138,7 @@ async function appConfig(
   const text =
     file !== undefined
       ? await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
-          throw new PublishError(
+          throw new CommandError(
             `Can't read the app config ${file}: ${error.code ?? error.message}`,
           );
         })
@@ -209,7 +148,7 @@ async function appConfig(
     if (!isObject(parsed)) throw new Error("not an object");
     return parsed;
   } catch {
-    throw new PublishError(
+    throw new CommandError(
       `The public app config isn't a JSON object (${file ?? "from expo config"}). Pass --app-config <file>`,
     );
   }
@@ -226,7 +165,7 @@ async function resolveRuntimeVersion(platform: Platform, appDir: string): Promis
     if (typeof runtimeVersion !== "string" || runtimeVersion === "") throw new Error("missing");
     return runtimeVersion;
   } catch {
-    throw new PublishError(
+    throw new CommandError(
       `Couldn't read the ${platform} Runtime version from expo-updates runtimeversion:resolve. Set runtimeVersion in the app config, or pass --runtime-version`,
     );
   }
@@ -253,7 +192,7 @@ async function npx(args: string[], appDir: string): Promise<string> {
   } catch (error) {
     const stderr = String((error as { stderr?: unknown }).stderr ?? "").trim();
     const tail = stderr.split("\n").slice(-20).join("\n");
-    throw new PublishError(`npx ${args.slice(0, 2).join(" ")} failed${tail ? `:\n${tail}` : ""}`);
+    throw new CommandError(`npx ${args.slice(0, 2).join(" ")} failed${tail ? `:\n${tail}` : ""}`);
   }
 }
 
@@ -284,13 +223,4 @@ function report(results: PublishResult[], json: boolean): void {
     }
     process.stdout.write(`${lines.join("\n")}\n`);
   }
-}
-
-function describeState(state: ReleaseState | undefined): string {
-  if (state === undefined) return "nothing published";
-  if (state.status === "live") return `Live, Head ${state.head}`;
-  if (state.status === "paused") {
-    return `Paused, Head ${state.head}${state.reason ? ` (${state.reason})` : ""}`;
-  }
-  return `Rolled back to embedded at ${state.commitTime}`;
 }
