@@ -86,6 +86,24 @@ yota serve --port 8080
 
 On SIGTERM or SIGINT the server stops accepting connections, finishes the requests in flight (for up to 10 seconds), and exits 0. A second signal stops it at once.
 
+### Running in Docker
+
+The repository's [`Dockerfile`](../Dockerfile) builds an image that runs `yota serve`, for VMs and container platforms. It's configured with the same environment variables, runs as the unprivileged `node` user (uid 1000), and listens on port 3000.
+
+```bash
+docker build -t yota .
+```
+
+```bash
+docker run -d -p 3000:3000 -v yota-data:/data \
+  -e YOTA_APPS=my-app -e YOTA_APP_MY_APP_PRIVATE_KEY="$(cat keys/private-key.pem)" \
+  -e YOTA_PUBLIC_URL=https://ota.example.com yota
+```
+
+- **The `/data` volume** holds the local-disk Store: the image sets `YOTA_STORE=fs` and `YOTA_STORE_ROOT=/data`. Publish into the same directory, or set `YOTA_STORE=s3` and its variables to serve from a bucket instead. A host directory mounted there must be readable by uid 1000.
+- **The healthcheck** requests `/healthz` every 30 seconds, on the port and base path from `YOTA_PORT` and `YOTA_BASE_PATH`. Set the port with `YOTA_PORT`, not `--port`, so the healthcheck finds it.
+- **`docker stop`** sends SIGTERM, so the server drains and exits 0.
+
 ## The Lambda Host
 
 `@yotajs/host-lambda` runs the server on AWS Lambda (Node.js 22 or newer), behind an API Gateway HTTP API or a Lambda Function URL. Set the function's handler to the package's exported `handler`. It reads the configuration above from the function's environment variables, plus:
