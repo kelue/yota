@@ -83,7 +83,11 @@ export interface ReleaseLine {
 
 export interface VersionedReleaseState {
   state: ReleaseState;
-  /** An opaque token that changes on every write, such as an ETag. */
+  /**
+   * An opaque token, new on every write and never reused. A hash of the content alone, such as
+   * a plain S3 ETag, isn't enough: writing the same state twice would repeat it. Store a unique
+   * write id with the state, so its ETag changes too.
+   */
   version: string;
 }
 

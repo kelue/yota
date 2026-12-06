@@ -48,7 +48,16 @@ export async function storeConformanceTests(
   const modes = new Set((await options.createStore()).assetDeliveryModes);
   const withStore = (name: string, body: (store: Store) => Promise<void>) => ({
     name,
-    run: async () => body(await options.createStore()),
+    run: async () => {
+      try {
+        await body(await options.createStore());
+      } catch (error) {
+        if (error instanceof StoreConformanceError) throw error;
+        // A Store that throws fails the case too; say which case and keep the original error.
+        const message = error instanceof Error ? error.message : String(error);
+        throw new StoreConformanceError(`${name}: the Store threw: ${message}`, { cause: error });
+      }
+    },
   });
   const tests: StoreConformanceTest[] = [
     withStore("declares proxied Asset delivery", declaresProxied),
@@ -57,7 +66,10 @@ export async function storeConformanceTests(
     withStore("round-trips every kind of Release state", roundTripsReleaseStates),
     withStore("round-trips Update records exactly", roundTripsUpdates),
     withStore("round-trips Manifests exactly", roundTripsManifests),
-    withStore("keeps a stored document apart from the object it was written from", copiesDocuments),
+    withStore(
+      "keeps a stored document apart from the objects it was written from and read into",
+      copiesDocuments,
+    ),
     withStore("round-trips Asset bytes with their content type", roundTripsAssets),
     withStore("leaves an existing Asset as it was when it's put again", idempotentAssets),
     withStore("checks whether an Asset exists", checksAssets),
@@ -68,6 +80,7 @@ export async function storeConformanceTests(
     withStore("writes a Release line's first state only over no state", swapsFirstState),
     withStore("swaps a Release state over its current version", swapsCurrentVersion),
     withStore("refuses a compare-and-swap over a stale version", refusesStaleVersion),
+    withStore("never reuses a version, even when a state is written again", neverReusesVersions),
     withStore("lets exactly one of several concurrent compare-and-swaps win", oneSwapWins),
   ];
   if (modes.has("public")) {
@@ -262,12 +275,34 @@ async function roundTripsManifests(store: Store): Promise<void> {
 }
 
 async function copiesDocuments(store: Store): Promise<void> {
+  // Change each document after writing it, and again after reading it: neither may reach the
+  // stored copy.
   const record = update("11111111-1111-4111-8111-111111111111");
-  const original = canonical(record);
+  const state: ReleaseState = { status: "paused", head: record.id, pausedAt: record.createdAt };
+  const stored = manifest(record.id, { expoClient: { name: "Before", plugins: ["a"] } });
+  const originals = [record, state, stored].map((document) => JSON.parse(canonical(document)));
+
   await store.putUpdate(LINE, record);
+  await swapOrFail(store, LINE, state);
+  await store.putManifest(APP, record.id, "ios", stored);
   record.platforms.push("ios");
   record.message = "changed after the write";
-  checkEqual(await store.getUpdate(LINE, record.id), JSON.parse(original), "the stored Update");
+  state.head = "changed after the write";
+  stored.assets[0] = { ...stored.launchAsset };
+  (stored.extra.expoClient as { plugins: string[] }).plugins.push("changed after the write");
+
+  const read = async () =>
+    [
+      await store.getUpdate(LINE, record.id),
+      (await store.getReleaseState(LINE))?.state,
+      await store.getManifest(APP, record.id, "ios"),
+    ] as const;
+  const [readUpdate, readState, readManifest] = await read();
+  checkEqual([readUpdate, readState, readManifest], originals, "documents changed after writing");
+  readUpdate?.platforms.pop();
+  if (readState?.status === "paused") readState.pausedAt = "changed after the read";
+  readManifest?.assets.pop();
+  checkEqual(await read(), originals, "documents changed after reading");
 }
 
 async function roundTripsAssets(store: Store): Promise<void> {
@@ -377,17 +412,18 @@ async function keepsLinesApart(store: Store): Promise<void> {
 
 async function keepsManifestsApart(store: Store): Promise<void> {
   const id = "11111111-1111-4111-8111-111111111111";
+  const otherId = "22222222-2222-4222-8222-222222222222";
   await store.putManifest(APP, id, "ios", manifest(id, { platform: "ios" }));
   await store.putManifest(APP, id, "android", manifest(id, { platform: "android" }));
+  await store.putManifest(APP, otherId, "ios", manifest(otherId, { update: "other" }));
   await store.putManifest(OTHER_APP, id, "ios", manifest(id, { app: "other" }));
-  checkEqual((await store.getManifest(APP, id, "ios"))?.extra, { platform: "ios" }, "iOS Manifest");
-  checkEqual(
-    (await store.getManifest(APP, id, "android"))?.extra,
-    { platform: "android" },
-    "Android Manifest",
-  );
-  checkEqual((await store.getManifest(OTHER_APP, id, "ios"))?.extra, { app: "other" }, "other App");
-  checkEqual(await store.getManifest(OTHER_APP, id, "android"), undefined, "other App, Android");
+  const extra = async (app: string, updateId: string, platform: "ios" | "android") =>
+    (await store.getManifest(app, updateId, platform))?.extra;
+  checkEqual(await extra(APP, id, "ios"), { platform: "ios" }, "the iOS Manifest");
+  checkEqual(await extra(APP, id, "android"), { platform: "android" }, "the Android Manifest");
+  checkEqual(await extra(APP, otherId, "ios"), { update: "other" }, "another Update's Manifest");
+  checkEqual(await extra(OTHER_APP, id, "ios"), { app: "other" }, "another App's Manifest");
+  checkEqual(await extra(OTHER_APP, id, "android"), undefined, "another App's Android Manifest");
 }
 
 async function swapsFirstState(store: Store): Promise<void> {
@@ -429,6 +465,32 @@ async function refusesStaleVersion(store: Store): Promise<void> {
   checkEqual(
     await store.getReleaseState(LINE),
     { state: current, version: currentVersion },
+    "the state after refused swaps",
+  );
+}
+
+async function neverReusesVersions(store: Store): Promise<void> {
+  // Write A, A again, B, then A once more. A version derived from the content would repeat, and
+  // a stale token would become valid again when an earlier state comes back.
+  const a: ReleaseState = { status: "live", head: "a" };
+  const b: ReleaseState = { status: "live", head: "b" };
+  const versions: string[] = [];
+  let version: string | undefined;
+  for (const state of [a, a, b, a]) {
+    version = await swapOrFail(store, LINE, state, version);
+    versions.push(version);
+  }
+  check(
+    new Set(versions).size === versions.length,
+    `writing A, A, B, A gave the versions ${canonical(versions)}; every write needs a new one`,
+  );
+  for (const stale of versions.slice(0, -1)) {
+    const result = await store.compareAndSwapReleaseState(LINE, b, stale);
+    checkEqual(result, { swapped: false }, `a swap over the earlier version ${stale}`);
+  }
+  checkEqual(
+    await store.getReleaseState(LINE),
+    { state: a, version },
     "the state after refused swaps",
   );
 }

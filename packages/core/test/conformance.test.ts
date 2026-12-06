@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  StoreConformanceError,
   type StoreConformanceOptions,
   type StoreConformanceTest,
   storeConformanceTests,
@@ -8,7 +9,9 @@ import {
   createMemoryStore,
   type ReleaseLine,
   type Store,
+  type StoredManifest,
   type UpdateRecord,
+  type VersionedReleaseState,
 } from "../src/index.ts";
 
 // The in-memory Store is the reference Store: it must pass every case.
@@ -166,6 +169,64 @@ describe("the conformance suite catches a Store that", () => {
       broken(() => ({ assetDeliveryModes: [] })),
       "declares proxied Asset delivery",
     ],
+    [
+      "keeps Manifests by reference",
+      broken(() => {
+        const manifests = new Map<string, StoredManifest>();
+        return {
+          async putManifest(app, id, platform, manifest) {
+            manifests.set(`${app}/${id}/${platform}`, manifest);
+          },
+          getManifest: async (app, id, platform) => manifests.get(`${app}/${id}/${platform}`),
+        };
+      }),
+      "keeps a stored document apart from the objects it was written from and read into",
+    ],
+    [
+      "keeps Release states by reference",
+      broken((inner) => {
+        const states = new Map<string, VersionedReleaseState>();
+        return {
+          getReleaseState: async (line) => states.get(JSON.stringify(line)),
+          async compareAndSwapReleaseState(line, state, version) {
+            const result = await inner.compareAndSwapReleaseState(line, state, version);
+            if (result.swapped)
+              states.set(JSON.stringify(line), { state, version: result.version });
+            return result;
+          },
+        };
+      }),
+      "keeps a stored document apart from the objects it was written from and read into",
+    ],
+    [
+      "keys Manifests by App and Platform only",
+      broken((inner) => ({
+        putManifest: (app, _id, platform, manifest) =>
+          inner.putManifest(app, "any", platform, manifest),
+        getManifest: (app, _id, platform) => inner.getManifest(app, "any", platform),
+      })),
+      "keeps Manifests per App, Update and Platform",
+    ],
+    [
+      "derives versions from the state's content",
+      broken((inner) => {
+        const versionOf = (state: unknown) => `hash:${JSON.stringify(state)}`;
+        return {
+          async getReleaseState(line) {
+            const stored = await inner.getReleaseState(line);
+            return stored && { state: stored.state, version: versionOf(stored.state) };
+          },
+          async compareAndSwapReleaseState(line, state, version) {
+            const stored = await inner.getReleaseState(line);
+            const current = stored && versionOf(stored.state);
+            if (current !== version) return { swapped: false };
+            const result = await inner.compareAndSwapReleaseState(line, state, stored?.version);
+            return result.swapped ? { swapped: true, version: versionOf(state) } : result;
+          },
+        };
+      }),
+      "never reuses a version, even when a state is written again",
+    ],
   ])("%s", async (_, createStore, expectedFailure) => {
     expect(await failingCases({ createStore })).toContain(expectedFailure);
   });
@@ -203,6 +264,25 @@ describe("the conformance suite catches a Store that", () => {
 });
 
 describe("the conformance suite", () => {
+  test("reports a Store that throws as a StoreConformanceError naming the case", async () => {
+    const tests = await storeConformanceTests({
+      createStore: broken(() => ({
+        getUpdate: () => Promise.reject(new Error("NoSuchKey: the specified key does not exist")),
+      })),
+    });
+    const notFound = tests.find((t) => t.name.startsWith("reports missing objects"));
+
+    const error = await notFound?.run().then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+
+    expect(error).toBeInstanceOf(StoreConformanceError);
+    expect(String(error)).toContain("reports missing objects as not found");
+    expect(String(error)).toContain("NoSuchKey: the specified key does not exist");
+    expect((error as Error).cause).toBeInstanceOf(Error);
+  });
+
   test("passes a Store that resolves public and signed URLs correctly", async () => {
     let current: Store = createMemoryStore();
     const createStore = () => {
