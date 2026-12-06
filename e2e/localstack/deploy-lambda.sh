@@ -12,7 +12,7 @@ export AWS_ENDPOINT_URL=http://localhost:4566
 stack=yota-e2e
 secret_name=yota/e2e-signing-keys
 
-pnpm --filter @yotajs/host-lambda build
+pnpm --filter @yotajs/host-lambda zip
 
 secret=$(node -e 'const fs = require("node:fs");
   process.stdout.write(JSON.stringify({ e2e: fs.readFileSync(process.argv[1], "utf8") }))' \

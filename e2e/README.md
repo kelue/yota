@@ -118,12 +118,22 @@ Where LocalStack differs from AWS:
 
 ## Last verified
 
-On 2026-12-06, with Expo SDK 58 (`expo-updates` 58.0) on an iOS 27.2 simulator (Xcode 27.2):
+On 2026-12-06, with Expo SDK 58 (`expo-updates` 58.0) on an iOS 27.2 simulator (Xcode 27.2), starting from a fresh install of the release build and an empty Store:
 
-- **Node Host, local-disk Store:** an Update arrived by the second launch, and a relaunch on it downloaded nothing. The Head was still served after a server restart, and `yota verify` passed. Pause and resume worked, and so did a rollback to an earlier Update on a device that had already run the newer one. Rolling back to embedded worked, and publishing afterwards made the line Live again.
-- **Node Host, S3-compatible Store on LocalStack 2026.11.2, signed delivery:** the device downloaded the Update straight from the bucket.
-- **Lambda Host on LocalStack 2026.11.2**, through a Function URL, with keys from Secrets Manager and signed delivery: an Update arrived, and pause and rolling back to embedded worked on the device. `deploy-lambda.sh` deployed to a fresh LocalStack, and `yota verify` passed through `forward.ts`.
-- **Earlier the same day,** against an in-memory server: only the JS bundle was downloaded for an Update whose other Assets matched the binary, and an Update signed with the wrong key was rejected.
+- **Node Host, local-disk Store:** every check in "What to check" passed.
+  - An Update arrived by the second launch, and a relaunch on it downloaded nothing.
+  - The Head was still served after a server restart, and `yota verify` passed.
+  - Pause and resume worked, and so did a rollback to an earlier Update on a device that had already run the newer one.
+  - Rolling back to embedded worked, and publishing afterwards made the line Live again.
+  - The `1.0.0` binary ignored an Update published under `2.0.0`.
+  - An Update signed with a key the app doesn't trust was refused with "Code signing incorrect signature".
+- **Node Host, S3-compatible Store on LocalStack 2026.11.2, signed delivery:** the device downloaded the Update straight from the bucket, and `yota verify` passed.
+- **Lambda Host on LocalStack 2026.11.2**, through a Function URL, with keys from Secrets Manager and signed delivery:
+  - `deploy-lambda.sh` deployed to a fresh LocalStack.
+  - An Update arrived, and `forward.ts` saw only Update checks, so the Assets came from the bucket.
+  - Pause held back a newer Head, and rolling back to embedded worked on the device.
+  - `yota verify` passed through `forward.ts`.
+- **Earlier the same day,** against an in-memory server: only the JS bundle was downloaded for an Update whose other Assets matched the binary.
 
 Android hasn't been run yet.
 
