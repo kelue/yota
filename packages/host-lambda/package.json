@@ -1,15 +1,34 @@
 {
   "name": "@yotajs/host-lambda",
   "version": "0.0.0",
-  "private": true,
   "description": "Runs the yota server on AWS Lambda, behind API Gateway HTTP API or a Function URL",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kelue/yota.git",
+    "directory": "packages/host-lambda"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
   },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
   "scripts": {
-    "build": "node scripts/build.ts",
+    "zip": "node scripts/build.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

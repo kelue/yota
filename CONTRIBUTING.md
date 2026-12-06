@@ -36,6 +36,7 @@ To watch a real app take Updates from yota on a simulator, see [e2e/README.md](e
 - **Tests.** Test behaviour through public interfaces: send a `Request` to the core handler and check the `Response`, or run the shared Store conformance suite against a new Store. Avoid tests that reach into internals. If you change behaviour, a test should show it.
 - **Clean room.** Write code from the public [Expo Updates protocol spec](https://docs.expo.dev/technical-specs/expo-updates-1/), Expo's public docs and your own understanding. Code from closed-source OTA implementations stays out of this repository, including as "reference" snippets. Expo's open-source code is MIT licensed; if you adapt any of it, say so in the PR and keep its license notice.
 - **Scope.** Keep PRs to one change. A refactor and a feature are two PRs.
+- **Changesets.** If your change affects what a published package does, run `pnpm changeset` and commit the file it writes. See [docs/releasing.md](docs/releasing.md).
 - **Commits.** Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `chore:`...) with a short imperative summary.
 - **Attribution.** Commits, PRs, issues and review comments carry human authorship only. Author them yourself, with no AI tool attribution: leave out `Co-Authored-By` trailers that name an AI, "Generated with ..." footers, and tool links or signatures. If your tool adds these by default, turn that off for this repo. PRs that include them will be asked to amend.
 

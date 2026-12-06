@@ -1,12 +1,31 @@
 {
   "name": "@yotajs/store-fs",
   "version": "0.0.0",
-  "private": true,
   "description": "A yota Store that keeps Updates on local disk (Node only)",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kelue/yota.git",
+    "directory": "packages/store-fs"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

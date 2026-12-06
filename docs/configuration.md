@@ -128,10 +128,10 @@ If the function can't start (invalid configuration, an unreadable secret), each 
 
 [`packages/host-lambda/template.yaml`](../packages/host-lambda/template.yaml) is an [AWS SAM](https://docs.aws.amazon.com/serverless-application-model/) template. It creates the function (Node.js 24, arm64), an HTTP API that sends every request to it, a private bucket, and a role that can only read the bucket and the keys secret. You need the AWS SAM CLI and AWS credentials that can create those.
 
-1. Build the artifact, a single-file bundle at `packages/host-lambda/dist/yota-lambda.zip`:
+1. Build the artifact, a single-file bundle at `packages/host-lambda/build/yota-lambda.zip`:
 
    ```bash
-   pnpm install && pnpm --filter @yotajs/host-lambda build
+   pnpm install && pnpm --filter @yotajs/host-lambda zip
    ```
 
 2. If your app uses code signing, put the keys in a secret, a JSON object from App slug to PEM:

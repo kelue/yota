@@ -1,0 +1,11 @@
+{
+  "name": "@yotajs/packaging-tests",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Checks the published packages the way npm users get them: packed, installed and used without TypeScript sources",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}

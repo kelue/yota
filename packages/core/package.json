@@ -1,13 +1,36 @@
 {
   "name": "@yotajs/core",
   "version": "0.0.0",
-  "private": true,
   "description": "Runtime-agnostic Expo Updates protocol server: request handling, signing, Publisher and Store contract",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kelue/yota.git",
+    "directory": "packages/core"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./conformance": "./src/conformance.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./conformance": {
+        "types": "./dist/conformance.d.ts",
+        "default": "./dist/conformance.js"
+      }
+    }
   },
   "scripts": {
     "typecheck": "tsc --noEmit && tsc --noEmit -p test"

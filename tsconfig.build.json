@@ -1,0 +1,29 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "packages/core/tsconfig.build.json"
+    },
+    {
+      "path": "packages/store-fs/tsconfig.build.json"
+    },
+    {
+      "path": "packages/store-s3/tsconfig.build.json"
+    },
+    {
+      "path": "packages/store-r2/tsconfig.build.json"
+    },
+    {
+      "path": "packages/host-node/tsconfig.build.json"
+    },
+    {
+      "path": "packages/host-lambda/tsconfig.build.json"
+    },
+    {
+      "path": "packages/host-worker/tsconfig.build.json"
+    },
+    {
+      "path": "packages/cli/tsconfig.build.json"
+    }
+  ]
+}
