@@ -72,6 +72,26 @@ yota serve --port 8080
 
 On SIGTERM or SIGINT the server stops accepting connections, finishes the requests in flight (for up to 10 seconds), and exits 0. A second signal stops it at once.
 
+## The Lambda Host
+
+`@yotajs/host-lambda` runs the server on AWS Lambda (Node.js 22 or newer), behind an API Gateway HTTP API or a Lambda Function URL. Set the function's handler to the package's exported `handler`. It reads the configuration above from the function's environment variables, plus:
+
+| Variable | Meaning |
+| --- | --- |
+| `YOTA_KEYS_SECRET_ID` | The name or ARN of an AWS Secrets Manager secret holding the Apps' private keys, instead of `YOTA_APP_<NAME>_PRIVATE_KEY`. |
+| `YOTA_PUBLIC_URL` | The origin devices reach the server at, when that isn't the API's or Function URL's own domain, such as a CloudFront distribution in front. Manifest Asset URLs are built from it. |
+
+What's different on Lambda:
+
+- **Store.** The Store must be `YOTA_STORE=s3`. Lambda supplies the credentials and `AWS_REGION`. The server only reads, so the function's role needs `s3:GetObject` on the objects and `s3:ListBucket` on the bucket (see [The S3-compatible Store](#the-s3-compatible-store)).
+- **Keys.** Give each App's PEM in `YOTA_APP_<NAME>_PRIVATE_KEY`, or put them all in a Secrets Manager secret named by `YOTA_KEYS_SECRET_ID`. The secret string is a JSON object from App slug to PEM, such as `{"my-app": "-----BEGIN RSA PRIVATE KEY-----\n..."}`. The role needs `secretsmanager:GetSecretValue` on the secret, and `kms:Decrypt` if a customer managed key encrypts it. The secret is read once per container, on its first request. Entries for Apps the deployment doesn't serve are ignored, so one secret can serve several deployments. A key in both places is an error, and key files aren't read.
+- **Events.** An HTTP API integration must use payload format version 2.0. Function URLs always do.
+- **Stages.** With a named stage, the stage is part of the path devices request, such as `/prod/my-app/manifest`. Set `YOTA_BASE_PATH=/prod` to match.
+- **Response size.** Lambda caps a response at 6 MB. Binary bodies are base64-encoded, which adds a third, so proxied delivery can't serve a binary Asset larger than about 4.5 MB. Hermes bundles are binary and often bigger than that. Use `YOTA_ASSET_DELIVERY=signed` or `public`, so devices download Assets straight from the bucket.
+- **Signed URLs** are signed with the function's temporary credentials, so they stop working when those credentials expire, even if `YOTA_ASSET_URL_EXPIRY` is longer. Devices download Assets right after the Update check, so this rarely matters.
+
+If the function can't start (invalid configuration, an unreadable secret), each request gets a 500 and the log gets a `"event":"startupError"` line saying why. The next request tries again.
+
 ## Health and logs
 
 `GET {base}/healthz` answers `200 ok` while the server is up, for load balancers and uptime checks.

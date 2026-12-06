@@ -1,0 +1,18 @@
+{
+  "name": "@yotajs/host-lambda",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Runs the yota server on AWS Lambda, behind API Gateway HTTP API or a Function URL",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@yotajs/core": "workspace:*",
+    "@yotajs/store-s3": "workspace:*"
+  }
+}

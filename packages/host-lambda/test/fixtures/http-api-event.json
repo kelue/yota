@@ -1,0 +1,39 @@
+{
+  "version": "2.0",
+  "routeKey": "$default",
+  "rawPath": "/my-app/manifest",
+  "rawQueryString": "",
+  "headers": {
+    "accept": "multipart/mixed,application/expo+json,application/json",
+    "accept-encoding": "gzip, deflate, br",
+    "content-length": "0",
+    "expo-platform": "ios",
+    "expo-protocol-version": "1",
+    "expo-runtime-version": "1.0.0",
+    "host": "a1b2c3d4e5.execute-api.us-east-1.amazonaws.com",
+    "user-agent": "Expo/1017565 CFNetwork/1568.200.51 Darwin/24.1.0",
+    "x-amzn-trace-id": "Root=1-6752f1a0-3c8e5b0f2a1d4e6f7a8b9c0d",
+    "x-forwarded-for": "198.51.100.7",
+    "x-forwarded-port": "443",
+    "x-forwarded-proto": "https"
+  },
+  "requestContext": {
+    "accountId": "123456789012",
+    "apiId": "a1b2c3d4e5",
+    "domainName": "a1b2c3d4e5.execute-api.us-east-1.amazonaws.com",
+    "domainPrefix": "a1b2c3d4e5",
+    "http": {
+      "method": "GET",
+      "path": "/my-app/manifest",
+      "protocol": "HTTP/1.1",
+      "sourceIp": "198.51.100.7",
+      "userAgent": "Expo/1017565 CFNetwork/1568.200.51 Darwin/24.1.0"
+    },
+    "requestId": "CnUhZiVSIAMEbQw=",
+    "routeKey": "$default",
+    "stage": "$default",
+    "time": "06/Dec/2026:16:00:00 +0000",
+    "timeEpoch": 1796572800000
+  },
+  "isBase64Encoded": false
+}
