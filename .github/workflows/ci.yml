@@ -49,3 +49,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+
+  lambda-template:
+    name: Lint the Lambda template
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # cfn-lint expands the SAM transform, so it checks the resources SAM generates too.
+      - run: pipx run cfn-lint==1.46.0 packages/host-lambda/template.yaml
