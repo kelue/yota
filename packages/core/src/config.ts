@@ -25,8 +25,17 @@ export interface AppSettings {
 /** A PEM given inline, or the path of a PEM file (for Hosts that have a filesystem). */
 export type KeySource = { pem: string } | { file: string };
 
-/** Which Store to open. The R2 Store adds its kind here. */
-export type StoreSettings = { kind: "fs"; root: string } | S3StoreSettings;
+/** Which Store to open. */
+export type StoreSettings = { kind: "fs"; root: string } | S3StoreSettings | R2StoreSettings;
+
+/** An R2 bucket bound to the Worker. Only the Worker Host can open it. */
+export interface R2StoreSettings {
+  kind: "r2";
+  /** The binding's name in the Wrangler config. Defaults to `UPDATES`. */
+  binding: string;
+  /** A key prefix, so several deployments can share a bucket. */
+  prefix?: string;
+}
 
 /**
  * An S3-compatible Store: AWS S3, MinIO, R2's S3 API and others. Credentials aren't part of the
@@ -80,10 +89,11 @@ export function validateConfig(input: unknown): YotaConfig {
  * - `YOTA_APP_<NAME>_PRIVATE_KEY`: an App's private key as PEM text. Escaped `\n` becomes a newline.
  * - `YOTA_APP_<NAME>_PRIVATE_KEY_FILE`: the path of an App's PEM file, instead.
  * - `YOTA_DEFAULT_CHANNEL`, `YOTA_BASE_PATH`.
- * - `YOTA_STORE`: `fs` or `s3`.
+ * - `YOTA_STORE`: `fs`, `s3` or `r2`.
  * - `YOTA_STORE_ROOT`: the local-disk Store's directory.
  * - `YOTA_STORE_BUCKET`, `YOTA_STORE_REGION`, `YOTA_STORE_ENDPOINT`, `YOTA_STORE_PREFIX` and
  *   `YOTA_STORE_PATH_STYLE` (`true` or `false`): the S3-compatible Store's settings.
+ * - `YOTA_STORE_BINDING` and `YOTA_STORE_PREFIX`: the R2 binding Store's settings.
  * - `YOTA_ASSET_DELIVERY` (`proxied`, `public` or `signed`), `YOTA_ASSET_BASE_URL`,
  *   `YOTA_ASSET_URL_EXPIRY` (seconds).
  *
@@ -92,7 +102,7 @@ export function validateConfig(input: unknown): YotaConfig {
 export function configFromEnv(env: Record<string, string | undefined>): YotaConfig {
   const { raw, problems } = readEnv(env);
   if (raw.apps === undefined) problems.unshift("YOTA_APPS must list at least one App slug");
-  if (raw.store === undefined) problems.push("YOTA_STORE must name the Store, such as fs or s3");
+  if (raw.store === undefined) problems.push("YOTA_STORE must name the Store: fs, s3 or r2");
   if (problems.length > 0) throw new ConfigError(problems);
   return check(raw, envPathName);
 }
@@ -177,6 +187,7 @@ function readEnv(env: Record<string, string | undefined>): {
     region: "YOTA_STORE_REGION",
     endpoint: "YOTA_STORE_ENDPOINT",
     prefix: "YOTA_STORE_PREFIX",
+    binding: "YOTA_STORE_BINDING",
   };
   for (const [setting, variable] of Object.entries(storeVariables)) {
     const value = get(variable);
@@ -240,6 +251,7 @@ function envPathName(path: Path): string {
     "store.endpoint": "YOTA_STORE_ENDPOINT",
     "store.prefix": "YOTA_STORE_PREFIX",
     "store.pathStyle": "YOTA_STORE_PATH_STYLE",
+    "store.binding": "YOTA_STORE_BINDING",
     "assetDelivery.mode": "YOTA_ASSET_DELIVERY",
     "assetDelivery.baseUrl": "YOTA_ASSET_BASE_URL",
     "assetDelivery.expiresInSeconds": "YOTA_ASSET_URL_EXPIRY",
@@ -351,7 +363,11 @@ function checkStore(store: unknown, problem: Report): StoreSettings | undefined 
     return { kind: "fs", root: store.root };
   }
   if (store.kind === "s3") return checkS3Store(store, problem);
-  problem(["store", "kind"], `is ${JSON.stringify(store.kind)}; the supported Stores are: fs, s3`);
+  if (store.kind === "r2") return checkR2Store(store, problem);
+  problem(
+    ["store", "kind"],
+    `is ${JSON.stringify(store.kind)}; the supported Stores are: fs, s3, r2`,
+  );
   return undefined;
 }
 
@@ -388,6 +404,26 @@ function checkS3Store(
     if (store[setting] !== undefined) settings[setting] = store[setting] as string;
   }
   if (store.pathStyle !== undefined) settings.pathStyle = store.pathStyle as boolean;
+  return settings;
+}
+
+function checkR2Store(
+  store: Record<string, unknown>,
+  problem: Report,
+): R2StoreSettings | undefined {
+  const binding = store.binding ?? "UPDATES";
+  let ok = true;
+  if (typeof binding !== "string" || !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(binding)) {
+    problem(["store", "binding"], "must be the R2 binding's name, such as UPDATES");
+    ok = false;
+  }
+  if (store.prefix !== undefined && typeof store.prefix !== "string") {
+    problem(["store", "prefix"], "must be a key prefix such as yota/");
+    ok = false;
+  }
+  if (!ok) return undefined;
+  const settings: R2StoreSettings = { kind: "r2", binding: binding as string };
+  if (store.prefix !== undefined) settings.prefix = store.prefix as string;
   return settings;
 }
 

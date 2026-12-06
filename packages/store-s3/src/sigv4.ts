@@ -144,7 +144,7 @@ async function sign(
   service: string,
   stringToSign: string[],
 ): Promise<string> {
-  let key = await hmac(new TextEncoder().encode(`AWS4${secret}`), day);
+  let key = await hmac(utf8(`AWS4${secret}`), day);
   key = await hmac(key, region);
   key = await hmac(key, service);
   key = await hmac(key, "aws4_request");
@@ -159,14 +159,20 @@ async function hmac(key: Uint8Array<ArrayBuffer>, data: string): Promise<Uint8Ar
     false,
     ["sign"],
   );
-  return new Uint8Array(
-    await crypto.subtle.sign("HMAC", cryptoKey, new TextEncoder().encode(data)),
-  );
+  return new Uint8Array(await crypto.subtle.sign("HMAC", cryptoKey, utf8(data)));
 }
 
 export async function sha256Hex(data: string | Uint8Array<ArrayBuffer>): Promise<string> {
-  const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
+  const bytes = typeof data === "string" ? utf8(data) : data;
   return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
+}
+
+/**
+ * A string's UTF-8 bytes. TextEncoder always returns an ArrayBuffer-backed array; the Workers
+ * runtime's types just don't say so, and WebCrypto wants it said.
+ */
+export function utf8(text: string): Uint8Array<ArrayBuffer> {
+  return new TextEncoder().encode(text) as Uint8Array<ArrayBuffer>;
 }
 
 function toHex(bytes: Uint8Array): string {

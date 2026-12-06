@@ -1,0 +1,24 @@
+{
+  "name": "@yotajs/host-worker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Runs the yota server as a Cloudflare Worker, with an R2 binding or S3-compatible Store",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test"
+  },
+  "dependencies": {
+    "@yotajs/core": "workspace:*",
+    "@yotajs/store-r2": "workspace:*",
+    "@yotajs/store-s3": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "miniflare": "^4.20260730.0",
+    "wrangler": "^4.171.0"
+  }
+}

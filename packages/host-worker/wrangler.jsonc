@@ -1,0 +1,21 @@
+// The yota Worker: the Worker Host serving Updates from an R2 bucket bound as UPDATES.
+//
+//   1. wrangler r2 bucket create yota-updates
+//   2. wrangler secret put YOTA_APP_MY_APP_PRIVATE_KEY < keys/private-key.pem   (for code signing)
+//   3. wrangler deploy
+//
+// Publish to the bucket over R2's S3 API with `yota publish` (see docs/configuration.md).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "yota",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-07-01",
+  "observability": { "enabled": true },
+  "vars": {
+    "YOTA_APPS": "my-app",
+    "YOTA_STORE": "r2",
+    "YOTA_STORE_BINDING": "UPDATES",
+    "YOTA_ASSET_DELIVERY": "proxied"
+  },
+  "r2_buckets": [{ "binding": "UPDATES", "bucket_name": "yota-updates" }]
+}
