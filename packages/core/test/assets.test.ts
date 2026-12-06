@@ -13,6 +13,7 @@ import {
   fixtureFile,
   fixtureMetadata,
   manifestUrl,
+  md5Hex,
   ORIGIN,
   recordingStore,
   sha256Hex,
@@ -152,5 +153,78 @@ describe("the verifier", () => {
 
     await expect(check).rejects.toThrow(VerificationError);
     await expect(check).rejects.toThrow(/hash/);
+  });
+
+  // Presigned URLs, as an S3 Store hands out: the signature and credentials ride in the query.
+  const BUCKET = "https://bucket.example";
+  const QUERY = "?X-Amz-Credential=AKIDEXAMPLE&X-Amz-Signature=0123456789abcdef";
+
+  async function presignedDeployment() {
+    const inner = createMemoryStore();
+    const store: Store = {
+      ...inner,
+      assetDeliveryModes: ["proxied", "signed"],
+      async assetUrl(app, address) {
+        return `${BUCKET}/${app}/${address}${QUERY}`;
+      },
+    };
+    await publish({ store, releaseLine, expoExport: fixtureExport() });
+    return createServer({
+      store,
+      apps: { [APP]: {} },
+      assetDelivery: { mode: "signed", expiresInSeconds: 300 },
+    });
+  }
+
+  test.each<[string, (request: Request) => Promise<Response>, RegExp]>([
+    [
+      "the connection fails",
+      async () => {
+        // What Node's fetch rejects with when the host can't be reached.
+        throw new TypeError("fetch failed", {
+          cause: new Error("Connect Timeout Error (attempted address: 172.20.0.2:4566)"),
+        });
+      },
+      /: fetch failed: Connect Timeout Error \(attempted address: 172\.20\.0\.2:4566\)$/,
+    ],
+    [
+      "the connection drops mid-download",
+      async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.error(new TypeError("terminated"));
+            },
+          }),
+          { headers: { "content-type": "application/javascript" } },
+        ),
+      /: terminated$/,
+    ],
+    [
+      "the failure echoes the URL",
+      async (request) => {
+        throw new TypeError(`fetch failed for ${request.url}`);
+      },
+      /: fetch failed for https:\/\/bucket\.example\/my-app\/[0-9a-f]{64}$/,
+    ],
+  ])("names the Asset and where, without the query string, when %s", async (_, download, cause) => {
+    const handler = await presignedDeployment();
+    const { fileMetadata } = await fixtureMetadata();
+    const bundle = await fixtureFile(fileMetadata.ios.bundle);
+
+    const error = await verifyUpdateCheck({
+      fetch: (request) => (request.url.startsWith(BUCKET) ? download(request) : handler(request)),
+      url: manifestUrl(),
+      platform: "ios",
+      runtimeVersion: "1.0.0",
+    }).catch((error: unknown) => error);
+
+    expect(error).toBeInstanceOf(VerificationError);
+    const { message } = error as VerificationError;
+    expect(message).toContain(`Asset ${md5Hex(bundle)}`);
+    expect(message).toContain(`${BUCKET}/${APP}/${sha256Hex(bundle)}`);
+    expect(message).toMatch(cause);
+    expect(message).not.toContain("?");
+    expect(message).not.toContain("X-Amz");
   });
 });

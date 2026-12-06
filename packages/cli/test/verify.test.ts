@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -62,6 +63,15 @@ async function serve(wrap: (handler: Handler) => Handler = (handler) => handler)
   const handler = await createHandler(config, { logger: () => {} });
   host = await startNodeHost({ handler: wrap(handler), port: 0, hostname: "127.0.0.1" });
   return { store: createFileStore({ root }), url: host.url };
+}
+
+/** A port on 127.0.0.1 with nothing listening on it, so connecting is refused. */
+async function closedPort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  await new Promise((resolve) => server.close(resolve));
+  return port;
 }
 
 /** Runs `yota` and resolves with its exit code and output. */
@@ -198,7 +208,32 @@ describe("yota verify", () => {
     const { code, stderr } = await yota(deviceArgs("http://127.0.0.1:9"));
 
     expect(code).toBe(1);
-    expect(stderr).toMatch(/127\.0\.0\.1:9/);
+    expect(stderr).toMatch(/couldn't reach http:\/\/127\.0\.0\.1:9\/my-app\/manifest/);
+  });
+
+  test("exits 1 naming the Asset, not the manifest URL, when an Asset can't be downloaded", async () => {
+    // Presigned Asset URLs on an address the machine can't reach, signature in the query.
+    const bucket = `http://127.0.0.1:${await closedPort()}/bucket`;
+    const { store, url } = await serve((handler) => async (request) => {
+      const response = await handler(request);
+      if (!new URL(request.url).pathname.endsWith("/manifest")) return response;
+      const body = (await response.text()).replace(
+        /"url":"[^"]*\/assets\/([0-9a-f]+)"/g,
+        `"url":"${bucket}/$1?X-Amz-Signature=0123456789abcdef"`,
+      );
+      return new Response(body, response);
+    });
+    await publish({ store, releaseLine, expoExport });
+    // Unsigned, since rewriting the Manifest breaks its signature.
+    const args = deviceArgs(url).filter((arg) => arg !== "--certificate" && arg !== certificate);
+
+    const { code, stderr } = await yota(args);
+
+    expect(code).toBe(1);
+    expect(stderr).toContain(`Asset ${md5(files["b.js"] ?? "")}`);
+    expect(stderr).toMatch(new RegExp(`${bucket}/[0-9a-f]{64}: fetch failed`));
+    expect(stderr).not.toContain("couldn't reach");
+    expect(stderr).not.toContain("X-Amz");
   });
 
   test("exits 2 with usage when a required option is missing", async () => {

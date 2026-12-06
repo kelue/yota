@@ -209,12 +209,13 @@ async function verify(args: string[]): Promise<number> {
       ...(certificate === undefined ? {} : { codeSigning: { certificate, keyId } }),
     });
   } catch (error) {
-    // fetch reports an unreachable server as "fetch failed", with the reason in `cause`.
-    const cause = (error as Error).cause as Error | undefined;
-    const reason = cause?.message
-      ? `${(error as Error).message}: ${cause.message}`
-      : (error as Error).message;
-    return fail(error instanceof TypeError ? `couldn't reach ${manifestUrl}: ${reason}` : reason);
+    // A failed Asset download is a VerificationError that names the Asset. fetch reports an
+    // unreachable server as a TypeError, "fetch failed", with the reason in `cause`: that is the
+    // Update check itself.
+    if (!(error instanceof TypeError)) return fail((error as Error).message);
+    const cause = error.cause as Error | undefined;
+    const reason = cause?.message ? `${error.message}: ${cause.message}` : error.message;
+    return fail(`couldn't reach ${manifestUrl}: ${reason}`);
   }
 
   const signed = certificate !== undefined;
