@@ -68,14 +68,17 @@ function parseMediaRange(entry: string): MediaRange | undefined {
     const separator = raw.indexOf("=");
     if (separator === -1) return undefined;
     const name = raw.slice(0, separator).trim().toLowerCase();
-    const value = unquote(raw.slice(separator + 1).trim());
-    if (!TOKEN.test(name) || value === undefined) return undefined;
+    const rawValue = raw.slice(separator + 1).trim();
+    if (!TOKEN.test(name)) return undefined;
     if (name === "q") {
-      if (!/^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/.test(value)) return undefined;
-      q = Number(value);
+      // A qvalue is a bare number, never a quoted string, so `q="0"` makes the range invalid.
+      if (!/^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/.test(rawValue)) return undefined;
+      q = Number(rawValue);
       // The weight ends the media range; anything after it isn't a media-range parameter.
       break;
     }
+    const value = unquote(rawValue);
+    if (value === undefined) return undefined;
     parameters.set(name, value.toLowerCase());
   }
   return { type, subtype, parameters, q };

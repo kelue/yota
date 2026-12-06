@@ -58,6 +58,7 @@ describe("content negotiation", () => {
     ["multipart/*", "multipart/*"],
     ["*/*", "*/*"],
     ["mixed case", "Multipart/Mixed"],
+    ["a quoted q, which is invalid, so the range is ignored", 'multipart/mixed;q="0", */*'],
   ])("answers multipart when it's acceptable: %s", async (_, accept) => {
     const { handler } = await publishedDeployment();
 
@@ -102,6 +103,11 @@ describe("content negotiation", () => {
     [
       "application/expo+json, application/expo+json;charset=utf-8;q=0, application/json;q=0.5",
       "application/json",
+    ],
+    // A quoted q is invalid (RFC 9110 qvalue), so that range is ignored, not read as q=0.
+    [
+      'multipart/mixed;q=0, application/expo+json;q="0", application/*;q=0.5',
+      "application/expo+json",
     ],
   ])("answers a Manifest as a JSON body when only JSON is acceptable: %s", async (accept, type) => {
     const { handler, updateId } = await publishedDeployment();
@@ -201,5 +207,40 @@ describe("content negotiation", () => {
     expect(response.headers.get("expo-protocol-version")).toBe("1");
     expect(response.headers.get("expo-sfv-version")).toBe("0");
     expect(response.headers.get("cache-control")).toBe("private, max-age=0");
+  });
+
+  describe("for an App with no private key, when a signature is expected", () => {
+    async function unsignedDeployment(): Promise<Handler> {
+      const store = createMemoryStore();
+      const handler = createServer({ store, apps: { [APP]: {} }, logger: () => {} });
+      await publish({ store, releaseLine, expoExport: fixtureExport() });
+      return handler;
+    }
+
+    test("a Directive that can't be JSON still gets 406, since nothing needs signing", async () => {
+      const handler = await unsignedDeployment();
+
+      const response = await rawCheck(handler, "application/json", {
+        "expo-runtime-version": "2.0.0",
+        "expo-expect-signature": "sig",
+      });
+
+      expect(response.status).toBe(406);
+    });
+
+    test.each([
+      ["a JSON Manifest", "application/json", "1.0.0"],
+      ["a multipart Manifest", "multipart/mixed", "1.0.0"],
+      ["a multipart Directive", "multipart/mixed", "2.0.0"],
+    ])("%s gets 500, because it would need signing", async (_, accept, runtimeVersion) => {
+      const handler = await unsignedDeployment();
+
+      const response = await rawCheck(handler, accept, {
+        "expo-runtime-version": runtimeVersion,
+        "expo-expect-signature": "sig",
+      });
+
+      expect(response.status).toBe(500);
+    });
   });
 });

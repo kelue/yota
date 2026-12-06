@@ -157,18 +157,19 @@ async function updateCheck(request: Request, context: UpdateCheckContext): Promi
   // Any expo-expect-signature means the device verifies, whatever the header's parameters say.
   const expectsSignature = headers.has("expo-expect-signature");
   const signingKey = expectsSignature ? context.signingKey : undefined;
-  if (expectsSignature && signingKey === undefined) {
-    context.logger({
-      level: "error",
-      app,
-      message: `The Update check expects a signature, but App "${app}" has no private key`,
-    });
-    return updateCheckError(500, "The server can't sign responses for this App");
-  }
   const respond = async (name: "manifest" | "directive", body: Manifest | Directive) => {
     if (name === "directive" && format !== "multipart/mixed") {
       // A JSON response is a bare Manifest; the protocol has no JSON form for a Directive.
       return updateCheckError(406, "A Directive can only be sent as multipart/mixed");
+    }
+    // Checked only once there's a body to sign, so a 406 above never turns into a 500.
+    if (expectsSignature && signingKey === undefined) {
+      context.logger({
+        level: "error",
+        app,
+        message: `The Update check expects a signature, but App "${app}" has no private key`,
+      });
+      return updateCheckError(500, "The server can't sign responses for this App");
     }
     try {
       return await encodeResponse(format, name, body, signingKey);
