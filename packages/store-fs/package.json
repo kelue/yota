@@ -1,0 +1,17 @@
+{
+  "name": "@yotajs/store-fs",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A yota Store that keeps Updates on local disk (Node only)",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@yotajs/core": "workspace:*"
+  }
+}
