@@ -46,11 +46,21 @@ export interface ReleaseLine {
   runtimeVersion: string;
 }
 
-export type ReleaseState = {
-  status: "live";
-  /** The Update id devices are offered. */
-  head: string;
-};
+/** The status of a Release line, and its Head. */
+export type ReleaseState =
+  | {
+      /** Devices are offered the Head. */
+      status: "live";
+      head: string;
+    }
+  | {
+      /** Devices are offered nothing new and keep whatever they run. */
+      status: "paused";
+      head: string;
+      /** ISO 8601. */
+      pausedAt: string;
+      reason?: string;
+    };
 
 export interface UpdateRecord {
   id: string;

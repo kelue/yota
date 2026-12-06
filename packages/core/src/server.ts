@@ -183,7 +183,7 @@ async function updateCheck(request: Request, context: UpdateCheckContext): Promi
   const noUpdateAvailable = () => respond("directive", { type: "noUpdateAvailable" });
 
   const state = await store.getReleaseState({ app, channel, runtimeVersion });
-  if (state === undefined) return noUpdateAvailable();
+  if (state === undefined || state.status === "paused") return noUpdateAvailable();
   if (currentUpdateId === state.head.toLowerCase()) return noUpdateAvailable();
   const stored = await store.getManifest(app, state.head, platform);
   if (stored === undefined) return noUpdateAvailable();
