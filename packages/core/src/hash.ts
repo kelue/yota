@@ -14,11 +14,21 @@ export function fromHex(hex: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-/** Base64url (RFC 4648 section 5) without padding, the encoding of a Manifest Asset `hash`. */
-export function toBase64Url(bytes: Uint8Array): string {
+/** Standard base64 (RFC 4648 section 4), with padding. */
+export function toBase64(bytes: Uint8Array): string {
   let binary = "";
   for (const b of bytes) binary += String.fromCharCode(b);
-  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+  return btoa(binary);
+}
+
+/** Base64url (RFC 4648 section 5) without padding, the encoding of a Manifest Asset `hash`. */
+export function toBase64Url(bytes: Uint8Array): string {
+  return toBase64(bytes).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+/** Decodes standard base64. Throws on characters outside the alphabet. */
+export function fromBase64(base64: string): Uint8Array<ArrayBuffer> {
+  return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 }
 
 // MD5 (RFC 1321). WebCrypto has no MD5, and Asset keys must be MD5 hex to match `expo export`.
