@@ -27,21 +27,40 @@ export interface PublishOptions {
   platforms?: Platform[];
   /** The resolved public app config, served to the app as `extra.expoClient`. */
   expoClient?: Record<string, unknown>;
+  /**
+   * Leave the Release line Paused with the new Head, to check it before devices get it. If the
+   * line is already Paused, its pause time and reason stay.
+   */
+  paused?: boolean;
 }
 
-export interface PublishResult {
+/** What a Publisher operation did to a Release line. */
+export interface ReleaseStateChange {
   releaseLine: ReleaseLine;
-  /** The new Update, now the Head. */
-  update: UpdateRecord;
+  /** The Release state now, with its Head. */
   releaseState: ReleaseState;
-  /** The Release state before this publish, or `undefined` if nothing had been published. */
+  /** The Release state before, or `undefined` if nothing had been published. */
   previousReleaseState: ReleaseState | undefined;
 }
 
+export interface PublishResult extends ReleaseStateChange {
+  /** The new Update, now the Head. */
+  update: UpdateRecord;
+  /** True when the line was Paused and this publish made it Live. */
+  pauseLifted: boolean;
+}
+
+/** Thrown when an operation isn't allowed from the Release line's current state. */
+export class ReleaseStateError extends Error {
+  override name = "ReleaseStateError";
+}
+
 /**
- * Publishes an `expo export` output as a new Update and makes it the Live Head of its Release
- * line. The writes go in an order that keeps devices safe: Assets, then a stored Manifest per
- * Platform, then the Update record, and the Release state last.
+ * Publishes an `expo export` output as a new Update and makes it the Head of its Release line.
+ * The line becomes Live, lifting any pause (the result's `pauseLifted` says so), unless
+ * `paused` is set: then the line is Paused with the new Head, and an existing pause keeps its
+ * time and reason. The writes go in an order that keeps devices safe: Assets, then a stored
+ * Manifest per Platform, then the Update record, and the Release state last.
  */
 export async function publish(options: PublishOptions): Promise<PublishResult> {
   const { store, releaseLine, expoExport } = options;
@@ -98,9 +117,94 @@ export async function publish(options: PublishOptions): Promise<PublishResult> {
   }
   await store.putUpdate(releaseLine, update);
 
-  const releaseState: ReleaseState = { status: "live", head: update.id };
+  let releaseState: ReleaseState;
+  if (!options.paused) {
+    releaseState = { status: "live", head: update.id };
+  } else if (previousReleaseState?.status === "paused") {
+    // Still the same pause: only the Head changes, not when or why it started.
+    releaseState = { ...previousReleaseState, head: update.id };
+  } else {
+    releaseState = { status: "paused", head: update.id, pausedAt: new Date().toISOString() };
+  }
   await store.putReleaseState(releaseLine, releaseState);
-  return { releaseLine, update, releaseState, previousReleaseState };
+  return {
+    releaseLine,
+    update,
+    releaseState,
+    previousReleaseState,
+    pauseLifted: previousReleaseState?.status === "paused" && releaseState.status === "live",
+  };
+}
+
+export interface PauseOptions {
+  store: Store;
+  releaseLine: ReleaseLine;
+  /** Why the line is stopped, for teammates reading its history. */
+  reason?: string;
+}
+
+export interface ReleaseLineOptions {
+  store: Store;
+  releaseLine: ReleaseLine;
+}
+
+/** The result of pause or resume. `changed` is false when the line was already there. */
+export interface PauseResult extends ReleaseStateChange {
+  changed: boolean;
+}
+
+/**
+ * Pauses a Live Release line: devices are offered nothing new and keep whatever they run. The
+ * Head stays, so `resume` can offer it again. A no-op on a Paused line.
+ */
+export async function pause(options: PauseOptions): Promise<PauseResult> {
+  const { store, releaseLine } = options;
+  const previousReleaseState = await store.getReleaseState(releaseLine);
+  if (previousReleaseState === undefined) {
+    throw new ReleaseStateError(`Can't pause ${lineName(releaseLine)}: nothing has been published`);
+  }
+  if (previousReleaseState.status === "paused") {
+    return {
+      releaseLine,
+      releaseState: previousReleaseState,
+      previousReleaseState,
+      changed: false,
+    };
+  }
+  const releaseState: ReleaseState = {
+    status: "paused",
+    head: previousReleaseState.head,
+    pausedAt: new Date().toISOString(),
+    ...(options.reason === undefined ? {} : { reason: options.reason }),
+  };
+  await store.putReleaseState(releaseLine, releaseState);
+  return { releaseLine, releaseState, previousReleaseState, changed: true };
+}
+
+/** Resumes a Paused Release line, offering its Head again. A no-op on a Live line. */
+export async function resume(options: ReleaseLineOptions): Promise<PauseResult> {
+  const { store, releaseLine } = options;
+  const previousReleaseState = await store.getReleaseState(releaseLine);
+  if (previousReleaseState === undefined) {
+    throw new ReleaseStateError(
+      `Can't resume ${lineName(releaseLine)}: nothing has been published`,
+    );
+  }
+  if (previousReleaseState.status === "live") {
+    return {
+      releaseLine,
+      releaseState: previousReleaseState,
+      previousReleaseState,
+      changed: false,
+    };
+  }
+  const releaseState: ReleaseState = { status: "live", head: previousReleaseState.head };
+  await store.putReleaseState(releaseLine, releaseState);
+  return { releaseLine, releaseState, previousReleaseState, changed: true };
+}
+
+function lineName(line: ReleaseLine): string {
+  return `the ${line.app} Release line for Channel "${line.channel}" and Runtime version "${line.runtimeVersion}"`;
 }
 
 interface PlatformFiles {
