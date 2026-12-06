@@ -21,6 +21,12 @@ export interface ManifestAsset {
   url: string;
 }
 
-export type Directive = { type: "noUpdateAvailable" };
+export type Directive =
+  | { type: "noUpdateAvailable" }
+  | {
+      type: "rollBackToEmbedded";
+      /** When the rollback happened, ISO 8601. */
+      parameters: { commitTime: string };
+    };
 
 export const PROTOCOL_VERSION = "1";

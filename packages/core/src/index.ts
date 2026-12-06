@@ -4,16 +4,23 @@ export { createMemoryStore } from "./memory-store.ts";
 export type { Directive, Manifest, ManifestAsset } from "./protocol.ts";
 export {
   type ExportReader,
+  history,
   type PauseOptions,
   type PauseResult,
   type PublishOptions,
   type PublishResult,
   pause,
   publish,
+  type ReleaseLineHistory,
   type ReleaseLineOptions,
   type ReleaseStateChange,
   ReleaseStateError,
+  type RollBackToUpdateOptions,
+  type RollBackToUpdateResult,
   resume,
+  rollBackToEmbedded,
+  rollBackToUpdate,
+  UpdateNotFoundError,
 } from "./publisher.ts";
 export {
   type AppConfig,

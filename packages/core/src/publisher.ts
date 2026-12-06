@@ -32,6 +32,10 @@ export interface PublishOptions {
    * line is already Paused, its pause time and reason stay.
    */
   paused?: boolean;
+  /** Says what the Update is, for the Release line's history. */
+  message?: string;
+  /** The git commit the export was built from. */
+  gitCommit?: string;
 }
 
 /** What a Publisher operation did to a Release line. */
@@ -53,6 +57,11 @@ export interface PublishResult extends ReleaseStateChange {
 /** Thrown when an operation isn't allowed from the Release line's current state. */
 export class ReleaseStateError extends Error {
   override name = "ReleaseStateError";
+}
+
+/** Thrown when a Release line has no Update with the given id. */
+export class UpdateNotFoundError extends Error {
+  override name = "UpdateNotFoundError";
 }
 
 /**
@@ -102,6 +111,8 @@ export async function publish(options: PublishOptions): Promise<PublishResult> {
     id: crypto.randomUUID(),
     createdAt: new Date().toISOString(),
     platforms,
+    ...(options.message === undefined ? {} : { message: options.message }),
+    ...(options.gitCommit === undefined ? {} : { gitCommit: options.gitCommit }),
   };
   for (const [platform, { launchAsset, assets }] of platformAssets) {
     const manifest: StoredManifest = {
@@ -163,6 +174,11 @@ export async function pause(options: PauseOptions): Promise<PauseResult> {
   if (previousReleaseState === undefined) {
     throw new ReleaseStateError(`Can't pause ${lineName(releaseLine)}: nothing has been published`);
   }
+  if (previousReleaseState.status === "rolledBackToEmbedded") {
+    throw new ReleaseStateError(
+      `Can't pause ${lineName(releaseLine)}: it's Rolled back to embedded, so there's no Head to hold`,
+    );
+  }
   if (previousReleaseState.status === "paused") {
     return {
       releaseLine,
@@ -190,6 +206,11 @@ export async function resume(options: ReleaseLineOptions): Promise<PauseResult> 
       `Can't resume ${lineName(releaseLine)}: nothing has been published`,
     );
   }
+  if (previousReleaseState.status === "rolledBackToEmbedded") {
+    throw new ReleaseStateError(
+      `Can't resume ${lineName(releaseLine)}: it's Rolled back to embedded. Publish or roll back to an Update instead`,
+    );
+  }
   if (previousReleaseState.status === "live") {
     return {
       releaseLine,
@@ -201,6 +222,122 @@ export async function resume(options: ReleaseLineOptions): Promise<PauseResult> 
   const releaseState: ReleaseState = { status: "live", head: previousReleaseState.head };
   await store.putReleaseState(releaseLine, releaseState);
   return { releaseLine, releaseState, previousReleaseState, changed: true };
+}
+
+export interface RollBackToUpdateOptions {
+  store: Store;
+  releaseLine: ReleaseLine;
+  /** The earlier Update to Republish. It must be on this Release line. */
+  updateId: string;
+  /** Says why, for the Release line's history. */
+  message?: string;
+}
+
+export interface RollBackToUpdateResult extends ReleaseStateChange {
+  /** The Republish: a new Update, now the Live Head, recording its source. */
+  update: UpdateRecord;
+}
+
+/**
+ * Rolls a Release line back to an earlier Update by Republishing it (ADR 0004): a new Update
+ * with a fresh id and a newer `createdAt`, the same Manifests, Assets and app config, and a
+ * record of its source. Devices only launch a downloaded Update newer than the one they run, so
+ * moving the Head back would do nothing on devices that already took the bad one.
+ *
+ * The new `createdAt` is later than every Update on the line, even if this machine's clock is
+ * behind the one that published them. Nothing is uploaded. Works from any Release state and
+ * leaves the line Live.
+ */
+export async function rollBackToUpdate(
+  options: RollBackToUpdateOptions,
+): Promise<RollBackToUpdateResult> {
+  const { store, releaseLine, updateId } = options;
+  const { app } = releaseLine;
+  const previousReleaseState = await store.getReleaseState(releaseLine);
+  const source = await store.getUpdate(releaseLine, updateId);
+  if (source === undefined) {
+    throw new UpdateNotFoundError(`${lineName(releaseLine)} has no Update ${updateId}`);
+  }
+  const manifests = new Map<Platform, StoredManifest>();
+  for (const platform of source.platforms) {
+    const manifest = await store.getManifest(app, source.id, platform);
+    if (manifest === undefined) {
+      throw new Error(`Update ${source.id} has no stored Manifest for ${platform}`);
+    }
+    manifests.set(platform, manifest);
+  }
+
+  const update: UpdateRecord = {
+    id: crypto.randomUUID(),
+    createdAt: await laterThanEveryUpdate(store, releaseLine),
+    platforms: source.platforms,
+    ...(options.message === undefined ? {} : { message: options.message }),
+    ...(source.gitCommit === undefined ? {} : { gitCommit: source.gitCommit }),
+    republishedFrom: source.id,
+  };
+  for (const [platform, manifest] of manifests) {
+    await store.putManifest(app, update.id, platform, {
+      ...manifest,
+      id: update.id,
+      createdAt: update.createdAt,
+    });
+  }
+  await store.putUpdate(releaseLine, update);
+  const releaseState: ReleaseState = { status: "live", head: update.id };
+  await store.putReleaseState(releaseLine, releaseState);
+  return { releaseLine, update, releaseState, previousReleaseState };
+}
+
+/** Now, or 1 ms after the newest Update on the line if the clock says otherwise. */
+async function laterThanEveryUpdate(store: Store, line: ReleaseLine): Promise<string> {
+  let newest = Number.NEGATIVE_INFINITY;
+  for (const update of await store.listUpdates(line)) {
+    newest = Math.max(newest, Date.parse(update.createdAt));
+  }
+  return new Date(Math.max(Date.now(), newest + 1)).toISOString();
+}
+
+/**
+ * Rolls a Release line back to the Embedded update: devices are told to discard downloaded
+ * Updates and run what shipped in the store binary. The commit time is now. Works from any
+ * Release state, even with nothing published, and publishing afterwards makes the line Live.
+ */
+export async function rollBackToEmbedded(options: ReleaseLineOptions): Promise<ReleaseStateChange> {
+  const { store, releaseLine } = options;
+  const previousReleaseState = await store.getReleaseState(releaseLine);
+  const replacedHead =
+    previousReleaseState?.status === "rolledBackToEmbedded"
+      ? previousReleaseState.replacedHead
+      : previousReleaseState?.head;
+  const releaseState: ReleaseState = {
+    status: "rolledBackToEmbedded",
+    commitTime: new Date().toISOString(),
+    ...(replacedHead === undefined ? {} : { replacedHead }),
+  };
+  await store.putReleaseState(releaseLine, releaseState);
+  return { releaseLine, releaseState, previousReleaseState };
+}
+
+export interface ReleaseLineHistory {
+  releaseLine: ReleaseLine;
+  /** The current Release state and Head, or `undefined` if nothing has been published. */
+  releaseState: ReleaseState | undefined;
+  /** Every Update on the line, Republishes included, newest first. */
+  updates: UpdateRecord[];
+}
+
+/** A Release line's Updates and current state, for picking a rollback target. */
+export async function history(options: ReleaseLineOptions): Promise<ReleaseLineHistory> {
+  const { store, releaseLine } = options;
+  const [releaseState, updates] = await Promise.all([
+    store.getReleaseState(releaseLine),
+    store.listUpdates(releaseLine),
+  ]);
+  updates.sort(
+    (a, b) =>
+      Date.parse(b.createdAt) - Date.parse(a.createdAt) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
+  );
+  return { releaseLine, releaseState, updates };
 }
 
 function lineName(line: ReleaseLine): string {

@@ -34,6 +34,9 @@ export function createMemoryStore(): Store {
       releaseStates.set(lineKey(line), JSON.stringify(state));
     },
 
+    async getUpdate(line, updateId) {
+      return parse<UpdateRecord>(updates.get(lineKey(line))?.get(updateId));
+    },
     async putUpdate(line, update) {
       const key = lineKey(line);
       const records = updates.get(key) ?? new Map<string, string>();

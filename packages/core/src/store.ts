@@ -13,6 +13,8 @@ export interface Store {
   getReleaseState(line: ReleaseLine): Promise<ReleaseState | undefined>;
   putReleaseState(line: ReleaseLine, state: ReleaseState): Promise<void>;
 
+  /** The Update record, or `undefined` when the Release line has no Update with that id. */
+  getUpdate(line: ReleaseLine, updateId: string): Promise<UpdateRecord | undefined>;
   putUpdate(line: ReleaseLine, update: UpdateRecord): Promise<void>;
   /** Every Update record of the Release line, in no particular order. */
   listUpdates(line: ReleaseLine): Promise<UpdateRecord[]>;
@@ -60,6 +62,14 @@ export type ReleaseState =
       /** ISO 8601. */
       pausedAt: string;
       reason?: string;
+    }
+  | {
+      /** Devices are told to discard downloaded Updates and run their Embedded update. */
+      status: "rolledBackToEmbedded";
+      /** When the rollback happened, ISO 8601. Sent to devices as the Directive's commit time. */
+      commitTime: string;
+      /** The Head the rollback replaced, if the line had one. */
+      replacedHead?: string;
     };
 
 export interface UpdateRecord {
@@ -68,6 +78,10 @@ export interface UpdateRecord {
   createdAt: string;
   /** The Platforms this Update has a stored Manifest for. */
   platforms: Platform[];
+  message?: string;
+  gitCommit?: string;
+  /** For a Republish, the id of the Update it copies. */
+  republishedFrom?: string;
 }
 
 /**
