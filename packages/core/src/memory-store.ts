@@ -28,6 +28,8 @@ export function createMemoryStore(): Store {
   const assetKey = (app: string, address: string) => JSON.stringify([app, address]);
 
   return {
+    assetDeliveryModes: ["proxied"],
+
     async getReleaseState(line) {
       const stored = releaseStates.get(lineKey(line));
       return stored && { state: JSON.parse(stored.json) as ReleaseState, version: stored.version };

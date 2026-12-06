@@ -38,6 +38,8 @@ You pick where the server runs (the Host) and where updates are kept (the Store)
 | Node server (VM or container) | Local disk | The simplest single-box setup |
 | Any of the above | Any S3-compatible bucket (S3, R2, MinIO...) | Mixing and matching, e.g. a VM serving from R2 |
 
+Need a different Store? [docs/writing-a-store.md](docs/writing-a-store.md) explains the contract and the conformance suite every Store passes.
+
 ## How it works
 
 1. `yota publish` runs `expo export`, uploads the bundles and assets to your Store, and makes the new update the head of its channel.
