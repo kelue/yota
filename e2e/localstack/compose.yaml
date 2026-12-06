@@ -1,0 +1,23 @@
+# LocalStack for the e2e AWS checks: S3, Lambda, Secrets Manager, CloudFormation and API Gateway
+# on port 4566. The image needs a LocalStack auth token; a free Hobby account works for
+# non-commercial use. Put the token in `e2e/localstack/.env`, which git ignores:
+#
+#   LOCALSTACK_AUTH_TOKEN=<your token>
+#
+# Then, from the repository root:
+#
+#   docker compose -f e2e/localstack/compose.yaml up -d
+#
+# LocalStack keeps nothing between restarts, so a restart means deploying and publishing again.
+name: yota-e2e
+
+services:
+  localstack:
+    image: localstack/localstack:2026.11.2
+    ports:
+      - "127.0.0.1:4566:4566"
+    environment:
+      LOCALSTACK_AUTH_TOKEN: ${LOCALSTACK_AUTH_TOKEN:?put LOCALSTACK_AUTH_TOKEN in e2e/localstack/.env}
+    volumes:
+      # LocalStack runs each Lambda function in a container of its own.
+      - /var/run/docker.sock:/var/run/docker.sock
