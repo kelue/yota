@@ -1,4 +1,4 @@
-// Public entry point of @yota/core.
+// Public entry point of @yotajs/core.
 
 export { createMemoryStore } from "./memory-store.ts";
 export type { Directive, Manifest, ManifestAsset } from "./protocol.ts";
