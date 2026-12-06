@@ -100,7 +100,7 @@ describe("the local-disk Store", () => {
     const store = createFileStore({ root });
     const asset = await store.getAsset("my-app", address(4));
     if (output.includes("done")) {
-      expect((asset?.body as Uint8Array).length).toBe(256 * 1024 * 1024);
+      expect((asset?.body as Uint8Array | undefined)?.length).toBe(256 * 1024 * 1024);
     } else {
       expect(asset).toBeUndefined();
       expect(await store.hasAsset("my-app", address(4))).toBe(false);
