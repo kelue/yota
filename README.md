@@ -2,7 +2,14 @@
 
 **Your OTA.** A self-hosted server for over-the-air updates in Expo and React Native apps. It speaks the [Expo Updates protocol](https://docs.expo.dev/technical-specs/expo-updates-1/), so your app keeps using the stock `expo-updates` client. You point it at your own infrastructure instead of a hosted update service.
 
-> **Status: pre-alpha.** There's nothing to install yet. The v1 design is in the [v1 spec (issue #1)](https://github.com/kelue/yota/issues/1). Contributions welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+> **Status: v1 is built but not released yet.** Everything in the [v1 spec (issue #1)](https://github.com/kelue/yota/issues/1) is implemented:
+>
+> - the protocol core, with code signing;
+> - pause and rollback;
+> - the local-disk, S3 and R2 Stores;
+> - the Node, Lambda and Worker Hosts.
+>
+> Nothing is on npm or GHCR yet. Until the first release, work from a clone of this repository. The [deployment guides](docs/deploying.md) build each Host from source. After `pnpm install`, `node packages/cli/src/bin.ts` runs the `yota` command, on Node.js 22.18 or newer. Contributions welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Why this exists
 
