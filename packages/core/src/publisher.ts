@@ -27,7 +27,10 @@ export interface PublishOptions {
   platforms?: Platform[];
   /** The resolved public app config, served to the app as `extra.expoClient`. */
   expoClient?: Record<string, unknown>;
-  /** Leave the Release line Paused with the new Head, to check it before devices get it. */
+  /**
+   * Leave the Release line Paused with the new Head, to check it before devices get it. If the
+   * line is already Paused, its pause time and reason stay.
+   */
   paused?: boolean;
 }
 
@@ -53,9 +56,11 @@ export class ReleaseStateError extends Error {
 }
 
 /**
- * Publishes an `expo export` output as a new Update and makes it the Live Head of its Release
- * line. The writes go in an order that keeps devices safe: Assets, then a stored Manifest per
- * Platform, then the Update record, and the Release state last.
+ * Publishes an `expo export` output as a new Update and makes it the Head of its Release line.
+ * The line becomes Live, lifting any pause (the result's `pauseLifted` says so), unless
+ * `paused` is set: then the line is Paused with the new Head, and an existing pause keeps its
+ * time and reason. The writes go in an order that keeps devices safe: Assets, then a stored
+ * Manifest per Platform, then the Update record, and the Release state last.
  */
 export async function publish(options: PublishOptions): Promise<PublishResult> {
   const { store, releaseLine, expoExport } = options;
