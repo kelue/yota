@@ -92,6 +92,40 @@ What's different on Lambda:
 
 If the function can't start (invalid configuration, an unreadable secret), each request gets a 500 and the log gets a `"event":"startupError"` line saying why. The next request tries again.
 
+### Deploying to Lambda
+
+[`packages/host-lambda/template.yaml`](../packages/host-lambda/template.yaml) is an [AWS SAM](https://docs.aws.amazon.com/serverless-application-model/) template. It creates the function (Node.js 24, arm64), an HTTP API that sends every request to it, a private bucket, and a role that can only read the bucket and the keys secret. You need the AWS SAM CLI and AWS credentials that can create those.
+
+1. Build the artifact, a single-file bundle at `packages/host-lambda/dist/yota-lambda.zip`:
+
+   ```bash
+   pnpm install && pnpm --filter @yotajs/host-lambda build
+   ```
+
+2. If your app uses code signing, put the keys in a secret, a JSON object from App slug to PEM:
+
+   ```bash
+   aws secretsmanager create-secret --name yota/signing-keys \
+     --secret-string "$(jq -n --rawfile key keys/private-key.pem '{"my-app": $key}')"
+   ```
+
+3. Deploy. SAM uploads the zip and asks for the parameters: `Apps` (such as `my-app`), the secret's ARN as `KeysSecretArn` (or empty), and `AssetDelivery` (`signed` unless you have a reason).
+
+   ```bash
+   sam deploy --guided --template-file packages/host-lambda/template.yaml --capabilities CAPABILITY_IAM
+   ```
+
+4. The stack's outputs say what to do next. Put `UpdateUrl` in the app config as `updates.url`. Publish to `BucketName` with your own credentials, which need `s3:PutObject`, `s3:GetObject` and `s3:ListBucket` on it:
+
+   ```bash
+   YOTA_APPS=my-app YOTA_STORE=s3 YOTA_STORE_BUCKET=<BucketName> AWS_REGION=<region> \
+     yota publish --app-dir ./my-app
+   ```
+
+5. Check the deployment as a device would, with `yota verify --url <ServerUrl> --app my-app ...` (see [the CLI docs](cli.md)).
+
+Deleting the stack keeps the bucket, so published Updates are never deleted by accident.
+
 ## Health and logs
 
 `GET {base}/healthz` answers `200 ok` while the server is up, for load balancers and uptime checks.

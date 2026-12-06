@@ -1,0 +1,151 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >-
+  yota on AWS Lambda: the Lambda Host behind an HTTP API, serving Updates from a private S3
+  bucket. Build dist/yota-lambda.zip first (pnpm --filter @yotajs/host-lambda build), then
+  `sam deploy --guided`.
+
+Parameters:
+  Apps:
+    Type: String
+    Description: The App slugs this deployment serves, comma-separated with no spaces (YOTA_APPS).
+    AllowedPattern: "^[A-Za-z0-9][A-Za-z0-9._-]*(,[A-Za-z0-9][A-Za-z0-9._-]*)*$"
+    ConstraintDescription: Slugs use letters, digits, ".", "_" and "-", separated by commas.
+  DefaultChannel:
+    Type: String
+    Default: production
+    Description: The Channel for Update checks that don't name one.
+  KeysSecretArn:
+    Type: String
+    Default: ""
+    Description: >-
+      The ARN of a Secrets Manager secret holding a JSON object from App slug to code signing
+      private key (PEM). Leave empty to serve without code signing.
+    AllowedPattern: "^(arn:[a-z-]+:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:.+)?$"
+  AssetDelivery:
+    Type: String
+    Default: signed
+    AllowedValues: [signed, proxied]
+    Description: >-
+      How devices fetch Assets. signed sends them straight to the bucket with presigned URLs.
+      proxied streams them through the function, which can't return more than 6 MB.
+
+Conditions:
+  HasKeysSecret: !Not [!Equals [!Ref KeysSecretArn, ""]]
+
+Resources:
+  # Updates and Release states. Private: devices only reach it through presigned URLs. It's
+  # kept when the stack is deleted, so deleting the stack never deletes published Updates.
+  UpdatesBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+  UpdatesBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref UpdatesBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyPlainHttp
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt UpdatesBucket.Arn
+              - !Sub "${UpdatesBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: false
+
+  # The server only reads. Publishing happens elsewhere, with credentials that can write.
+  ServerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+      Policies:
+        - PolicyName: read-updates
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${UpdatesBucket.Arn}/*"
+              # Without it S3 answers 403 instead of 404 for a key that isn't there yet.
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt UpdatesBucket.Arn
+              - !If
+                - HasKeysSecret
+                - Effect: Allow
+                  Action: secretsmanager:GetSecretValue
+                  Resource: !Ref KeysSecretArn
+                - !Ref AWS::NoValue
+
+  Server:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: dist/yota-lambda.zip
+      Handler: index.handler
+      Runtime: nodejs24.x
+      Architectures: [arm64]
+      MemorySize: 512
+      Timeout: 10
+      Role: !GetAtt ServerRole.Arn
+      Environment:
+        Variables:
+          YOTA_APPS: !Ref Apps
+          YOTA_DEFAULT_CHANNEL: !Ref DefaultChannel
+          YOTA_STORE: s3
+          YOTA_STORE_BUCKET: !Ref UpdatesBucket
+          YOTA_ASSET_DELIVERY: !Ref AssetDelivery
+          YOTA_KEYS_SECRET_ID: !If [HasKeysSecret, !Ref KeysSecretArn, !Ref AWS::NoValue]
+      Events:
+        # No path or method: an HTTP API whose $default route sends every request here.
+        Http:
+          Type: HttpApi
+          Properties:
+            PayloadFormatVersion: "2.0"
+
+  ServerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${Server}"
+      RetentionInDays: 30
+
+Outputs:
+  UpdateUrl:
+    Description: >-
+      The first App's update URL: put it in the app config as updates.url. Every App is at
+      ServerUrl/<app>/manifest.
+    Value: !Sub
+      - "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/${App}/manifest"
+      - App: !Select [0, !Split [",", !Ref Apps]]
+  ServerUrl:
+    Description: The server's base URL. Check it with `yota verify`.
+    Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}"
+  BucketName:
+    Description: The bucket to publish to, as YOTA_STORE_BUCKET with YOTA_STORE=s3.
+    Value: !Ref UpdatesBucket

@@ -9,10 +9,14 @@
     ".": "./src/index.ts"
   },
   "scripts": {
+    "build": "node scripts/build.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@yotajs/core": "workspace:*",
     "@yotajs/store-s3": "workspace:*"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }
