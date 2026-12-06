@@ -18,6 +18,7 @@ import {
   type Handler,
   type LogEntry,
   type Store,
+  type StoreSettings,
   type YotaConfig,
 } from "@yotajs/core";
 import { createFileStore } from "@yotajs/store-fs";
@@ -54,7 +55,7 @@ export async function createHandler(
     apps[slug] = app;
   }
   return createServer({
-    store: openStore(config),
+    store: openStore(config.store),
     apps,
     defaultChannel: config.defaultChannel,
     basePath: config.basePath,
@@ -63,10 +64,11 @@ export async function createHandler(
   });
 }
 
-function openStore(config: YotaConfig): Store {
-  switch (config.store.kind) {
+/** Opens the Store a configuration names. The Publisher uses it too. */
+export function openStore(settings: StoreSettings): Store {
+  switch (settings.kind) {
     case "fs":
-      return createFileStore({ root: resolve(config.store.root) });
+      return createFileStore({ root: resolve(settings.root) });
   }
 }
 
