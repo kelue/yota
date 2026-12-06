@@ -1,0 +1,32 @@
+{
+  "version": 0,
+  "bundler": "metro",
+  "fileMetadata": {
+    "ios": {
+      "bundle": "_expo/static/js/ios/entry-93fe11f0d6b3ff9f94965d685261ac9c.hbc",
+      "assets": [
+        {
+          "path": "assets/b357a19c87624c7c4d131aeeb4ae677f",
+          "ext": "png"
+        },
+        {
+          "path": "assets/9cd3aa318e6d0c60b44a34321ccf12f6",
+          "ext": "ttf"
+        }
+      ]
+    },
+    "android": {
+      "bundle": "_expo/static/js/android/entry-405e891ea26c99672f74c1931b9dc9f3.hbc",
+      "assets": [
+        {
+          "path": "assets/b357a19c87624c7c4d131aeeb4ae677f",
+          "ext": "png"
+        },
+        {
+          "path": "assets/9cd3aa318e6d0c60b44a34321ccf12f6",
+          "ext": "ttf"
+        }
+      ]
+    }
+  }
+}
