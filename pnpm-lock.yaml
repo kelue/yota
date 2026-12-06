@@ -213,6 +213,15 @@ importers:
 
   packages/core: {}
 
+  packages/host-lambda:
+    dependencies:
+      '@yotajs/core':
+        specifier: workspace:*
+        version: link:../core
+      '@yotajs/store-s3':
+        specifier: workspace:*
+        version: link:../store-s3
+
   packages/host-node:
     dependencies:
       '@yotajs/core':
