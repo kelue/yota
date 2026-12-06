@@ -23,7 +23,7 @@ updates: {
 },
 ```
 
-Then ship one new store build so the binary carries the new URL and certificate. From then on, updates come from your server.
+Then ship one new store build so the binary carries the new URL and certificate. From then on, updates come from your server. [docs/app-setup.md](docs/app-setup.md) walks through it: keys, the Channel header, moving off a hosted service, a release checklist for a real device, and rotating the signing key.
 
 The usual OTA rule still applies: an update only reaches binaries with the exact same `runtimeVersion`, and native changes still need a store release. yota can't change that, because it's how React Native works.
 
