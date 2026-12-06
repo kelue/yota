@@ -4,6 +4,7 @@ export {
   type AppSettings,
   ConfigError,
   configFromEnv,
+  configOverridesFromEnv,
   DEFAULT_SIGNED_URL_EXPIRY_SECONDS,
   isAppSlug,
   type KeySource,

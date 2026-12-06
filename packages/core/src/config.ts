@@ -69,7 +69,32 @@ export function validateConfig(input: unknown): YotaConfig {
  * `<NAME>` is the slug in uppercase with every other character as `_`: `my-app` is `MY_APP`.
  */
 export function configFromEnv(env: Record<string, string | undefined>): YotaConfig {
+  const { raw, problems } = readEnv(env);
+  if (raw.apps === undefined) problems.unshift("YOTA_APPS must list at least one App slug");
+  if (raw.store === undefined) problems.push("YOTA_STORE must name the Store, such as fs");
+  if (problems.length > 0) throw new ConfigError(problems);
+  return check(raw, envPathName);
+}
+
+/**
+ * Only the settings the `YOTA_*` variables actually set, as a partial configuration to lay over
+ * another source such as a config file. Nothing is required here; validate the merged result
+ * with `validateConfig`. Throws a ConfigError for variables that can't be read at all.
+ */
+export function configOverridesFromEnv(
+  env: Record<string, string | undefined>,
+): Record<string, unknown> {
+  const { raw, problems } = readEnv(env);
+  if (problems.length > 0) throw new ConfigError(problems);
+  return raw;
+}
+
+function readEnv(env: Record<string, string | undefined>): {
+  raw: Record<string, unknown>;
+  problems: string[];
+} {
   const problems: string[] = [];
+  const raw: Record<string, unknown> = {};
   const get = (name: string) => {
     const value = env[name]?.trim();
     return value === undefined || value === "" ? undefined : value;
@@ -79,8 +104,6 @@ export function configFromEnv(env: Record<string, string | undefined>): YotaConf
     .split(",")
     .map((slug) => slug.trim())
     .filter((slug) => slug !== "");
-  if (slugs.length === 0) problems.push("YOTA_APPS must list at least one App slug");
-
   const apps: Record<string, AppSettings> = {};
   const knownVariables = new Set<string>();
   const slugByName = new Map<string, string>();
@@ -113,33 +136,39 @@ export function configFromEnv(env: Record<string, string | undefined>): YotaConf
     }
     apps[slug] = app;
   }
+  if (slugs.length > 0) raw.apps = apps;
   for (const variable of Object.keys(env)) {
     if (variable.startsWith("YOTA_APP_") && !knownVariables.has(variable)) {
       problems.push(`${variable} is set, but it isn't a setting of any App in YOTA_APPS`);
     }
   }
 
-  const kind = get("YOTA_STORE");
-  if (kind === undefined) problems.push("YOTA_STORE must name the Store, such as fs");
-  const store = { kind, root: get("YOTA_STORE_ROOT") };
+  const defaultChannel = get("YOTA_DEFAULT_CHANNEL");
+  if (defaultChannel !== undefined) raw.defaultChannel = defaultChannel;
+  const basePath = get("YOTA_BASE_PATH");
+  if (basePath !== undefined) raw.basePath = basePath;
 
-  const mode = get("YOTA_ASSET_DELIVERY") ?? "proxied";
-  const assetDelivery: Record<string, unknown> = { mode, baseUrl: get("YOTA_ASSET_BASE_URL") };
+  const store: Record<string, unknown> = {};
+  const kind = get("YOTA_STORE");
+  const root = get("YOTA_STORE_ROOT");
+  if (kind !== undefined) store.kind = kind;
+  if (root !== undefined) store.root = root;
+  if (Object.keys(store).length > 0) raw.store = store;
+
+  const assetDelivery: Record<string, unknown> = {};
+  const mode = get("YOTA_ASSET_DELIVERY");
+  const baseUrl = get("YOTA_ASSET_BASE_URL");
   const expiry = get("YOTA_ASSET_URL_EXPIRY");
+  if (mode !== undefined) assetDelivery.mode = mode;
+  if (baseUrl !== undefined) assetDelivery.baseUrl = baseUrl;
   if (expiry !== undefined) {
     if (/^[0-9]+$/.test(expiry)) assetDelivery.expiresInSeconds = Number(expiry);
     else problems.push(`YOTA_ASSET_URL_EXPIRY must be a whole number of seconds, not "${expiry}"`);
   }
+  if (Object.keys(assetDelivery).length > 0)
+    raw.assetDelivery = { mode: "proxied", ...assetDelivery };
 
-  const raw = {
-    apps,
-    defaultChannel: get("YOTA_DEFAULT_CHANNEL"),
-    basePath: get("YOTA_BASE_PATH"),
-    store,
-    assetDelivery,
-  };
-  if (problems.length > 0) throw new ConfigError(problems);
-  return check(raw, envPathName);
+  return { raw, problems };
 }
 
 /** `my-app` as it appears in variable names: `MY_APP`. */

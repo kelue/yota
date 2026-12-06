@@ -5,10 +5,28 @@ import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { ConfigError, configFromEnv, type Platform, verifyUpdateCheck } from "@yotajs/core";
 import { createHandler, startNodeHost } from "@yotajs/host-node";
+import { publishCommand } from "./publish.ts";
 
 const USAGE = `Usage: yota <command> [options]
 
 Commands:
+  publish  Publish the app as a new Update and make it the Head of its Release line.
+           Runs expo export, expo config and Expo's Runtime version resolution in the app
+           directory, unless you pass what they'd produce. Settings come from
+           yota.config.json (or --config), then YOTA_* variables, then these flags.
+           --app <slug>                 The App (default: the only configured App)
+           --channel <channel>          The Channel (default: the configured default Channel)
+           --platform <ios|android|all> The Platforms to publish (default: all)
+           --message <text>             What the Update is, for the history
+           --git-commit <sha>           The commit it was built from (default: git rev-parse HEAD)
+           --paused                     Publish it Paused, to check it before devices get it
+           --export-dir <dir>           Use an existing expo export output
+           --app-config <file>          Use this public app config JSON for extra.expoClient
+           --runtime-version <version>  Use this Runtime version for every Platform
+           --app-dir <dir>              The app directory (default: the current one)
+           --config <file>              The config file (default: ./yota.config.json if present)
+           --json                       Print the result as JSON
+
   serve    Run the Node Host, configured by YOTA_* environment variables.
            --port <port>   Port to listen on (default: YOTA_PORT, then PORT, then 3000)
            --host <host>   Address to listen on (default: YOTA_HOST, then 0.0.0.0)
@@ -39,6 +57,7 @@ export async function main(args: string[], env: Env): Promise<number> {
     return 0;
   }
   if (command === "serve") return serve(rest, env);
+  if (command === "publish") return publishCommand(rest, env, USAGE);
   if (command === "verify") return verify(rest);
   process.stderr.write(command ? `Unknown command: ${command}\n\n${USAGE}` : USAGE);
   return 2;
