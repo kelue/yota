@@ -198,7 +198,29 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@22.20.7)(vite@8.4.1(@types/node@22.20.7))
 
+  packages/cli:
+    dependencies:
+      '@yotajs/core':
+        specifier: workspace:*
+        version: link:../core
+      '@yotajs/host-node':
+        specifier: workspace:*
+        version: link:../host-node
+    devDependencies:
+      '@yotajs/store-fs':
+        specifier: workspace:*
+        version: link:../store-fs
+
   packages/core: {}
+
+  packages/host-node:
+    dependencies:
+      '@yotajs/core':
+        specifier: workspace:*
+        version: link:../core
+      '@yotajs/store-fs':
+        specifier: workspace:*
+        version: link:../store-fs
 
   packages/store-fs:
     dependencies:

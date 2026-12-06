@@ -1,0 +1,18 @@
+{
+  "name": "@yotajs/host-node",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Runs the yota server on Node, over node:http",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@yotajs/core": "workspace:*",
+    "@yotajs/store-fs": "workspace:*"
+  }
+}

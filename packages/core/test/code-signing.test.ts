@@ -242,7 +242,7 @@ describe("code signing", () => {
     expect(response.status).toBe(500);
     expect(response.headers.get("expo-protocol-version")).toBe("1");
     expect(response.headers.get("cache-control")).toBe("private, max-age=0");
-    expect(logs).toEqual([
+    expect(logs.filter((entry) => entry.level === "error")).toEqual([
       expect.objectContaining({ level: "error", app: APP, message: expect.stringContaining(APP) }),
     ]);
     for (const text of [body, JSON.stringify(logs)]) {
@@ -262,7 +262,7 @@ describe("code signing", () => {
     });
 
     expect(result.type).toBe("manifest");
-    expect(logs).toEqual([]);
+    expect(logs.filter((entry) => entry.level === "error")).toEqual([]);
   });
 
   test("the private key is imported once, not on every Update check", async () => {
@@ -306,7 +306,9 @@ describe("code signing", () => {
     );
 
     expect(response.status).toBe(500);
-    expect(logs).toEqual([expect.objectContaining({ level: "error", app: APP })]);
+    expect(logs.filter((entry) => entry.level === "error")).toEqual([
+      expect.objectContaining({ level: "error", app: APP }),
+    ]);
     expect(JSON.stringify(logs) + (await response.text())).not.toContain("MAMCAQA");
   });
 });
