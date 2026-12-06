@@ -25,8 +25,26 @@ export interface AppSettings {
 /** A PEM given inline, or the path of a PEM file (for Hosts that have a filesystem). */
 export type KeySource = { pem: string } | { file: string };
 
-/** Which Store to open. The S3-compatible and R2 Stores add their kinds here. */
-export type StoreSettings = { kind: "fs"; root: string };
+/** Which Store to open. The R2 Store adds its kind here. */
+export type StoreSettings = { kind: "fs"; root: string } | S3StoreSettings;
+
+/**
+ * An S3-compatible Store: AWS S3, MinIO, R2's S3 API and others. Credentials aren't part of the
+ * configuration; each Host reads them from where its platform keeps them, such as the AWS
+ * environment variables.
+ */
+export interface S3StoreSettings {
+  kind: "s3";
+  bucket: string;
+  /** Defaults to the Host's AWS region, then `us-east-1`. */
+  region?: string;
+  /** The S3 API endpoint for a service other than AWS, such as `http://minio:9000`. */
+  endpoint?: string;
+  /** A key prefix, so several deployments can share a bucket. */
+  prefix?: string;
+  /** Put the bucket in the URL path. Defaults to true with an endpoint, false without. */
+  pathStyle?: boolean;
+}
 
 /** Signed Asset URLs last this long unless configured otherwise. */
 export const DEFAULT_SIGNED_URL_EXPIRY_SECONDS = 6 * 60 * 60;
@@ -62,7 +80,10 @@ export function validateConfig(input: unknown): YotaConfig {
  * - `YOTA_APP_<NAME>_PRIVATE_KEY`: an App's private key as PEM text. Escaped `\n` becomes a newline.
  * - `YOTA_APP_<NAME>_PRIVATE_KEY_FILE`: the path of an App's PEM file, instead.
  * - `YOTA_DEFAULT_CHANNEL`, `YOTA_BASE_PATH`.
- * - `YOTA_STORE` (`fs`) and `YOTA_STORE_ROOT`.
+ * - `YOTA_STORE`: `fs` or `s3`.
+ * - `YOTA_STORE_ROOT`: the local-disk Store's directory.
+ * - `YOTA_STORE_BUCKET`, `YOTA_STORE_REGION`, `YOTA_STORE_ENDPOINT`, `YOTA_STORE_PREFIX` and
+ *   `YOTA_STORE_PATH_STYLE` (`true` or `false`): the S3-compatible Store's settings.
  * - `YOTA_ASSET_DELIVERY` (`proxied`, `public` or `signed`), `YOTA_ASSET_BASE_URL`,
  *   `YOTA_ASSET_URL_EXPIRY` (seconds).
  *
@@ -71,7 +92,7 @@ export function validateConfig(input: unknown): YotaConfig {
 export function configFromEnv(env: Record<string, string | undefined>): YotaConfig {
   const { raw, problems } = readEnv(env);
   if (raw.apps === undefined) problems.unshift("YOTA_APPS must list at least one App slug");
-  if (raw.store === undefined) problems.push("YOTA_STORE must name the Store, such as fs");
+  if (raw.store === undefined) problems.push("YOTA_STORE must name the Store, such as fs or s3");
   if (problems.length > 0) throw new ConfigError(problems);
   return check(raw, envPathName);
 }
@@ -149,10 +170,23 @@ function readEnv(env: Record<string, string | undefined>): {
   if (basePath !== undefined) raw.basePath = basePath;
 
   const store: Record<string, unknown> = {};
-  const kind = get("YOTA_STORE");
-  const root = get("YOTA_STORE_ROOT");
-  if (kind !== undefined) store.kind = kind;
-  if (root !== undefined) store.root = root;
+  const storeVariables = {
+    kind: "YOTA_STORE",
+    root: "YOTA_STORE_ROOT",
+    bucket: "YOTA_STORE_BUCKET",
+    region: "YOTA_STORE_REGION",
+    endpoint: "YOTA_STORE_ENDPOINT",
+    prefix: "YOTA_STORE_PREFIX",
+  };
+  for (const [setting, variable] of Object.entries(storeVariables)) {
+    const value = get(variable);
+    if (value !== undefined) store[setting] = value;
+  }
+  const pathStyle = get("YOTA_STORE_PATH_STYLE");
+  if (pathStyle === "true" || pathStyle === "false") store.pathStyle = pathStyle === "true";
+  else if (pathStyle !== undefined) {
+    problems.push(`YOTA_STORE_PATH_STYLE must be true or false, not "${pathStyle}"`);
+  }
   if (Object.keys(store).length > 0) raw.store = store;
 
   const assetDelivery: Record<string, unknown> = {};
@@ -201,6 +235,11 @@ function envPathName(path: Path): string {
     store: "YOTA_STORE",
     "store.kind": "YOTA_STORE",
     "store.root": "YOTA_STORE_ROOT",
+    "store.bucket": "YOTA_STORE_BUCKET",
+    "store.region": "YOTA_STORE_REGION",
+    "store.endpoint": "YOTA_STORE_ENDPOINT",
+    "store.prefix": "YOTA_STORE_PREFIX",
+    "store.pathStyle": "YOTA_STORE_PATH_STYLE",
     "assetDelivery.mode": "YOTA_ASSET_DELIVERY",
     "assetDelivery.baseUrl": "YOTA_ASSET_BASE_URL",
     "assetDelivery.expiresInSeconds": "YOTA_ASSET_URL_EXPIRY",
@@ -311,8 +350,45 @@ function checkStore(store: unknown, problem: Report): StoreSettings | undefined 
     }
     return { kind: "fs", root: store.root };
   }
-  problem(["store", "kind"], `is ${JSON.stringify(store.kind)}; the supported Stores are: fs`);
+  if (store.kind === "s3") return checkS3Store(store, problem);
+  problem(["store", "kind"], `is ${JSON.stringify(store.kind)}; the supported Stores are: fs, s3`);
   return undefined;
+}
+
+function checkS3Store(
+  store: Record<string, unknown>,
+  problem: Report,
+): S3StoreSettings | undefined {
+  let ok = true;
+  const fail = (setting: string, message: string) => {
+    problem(["store", setting], message);
+    ok = false;
+  };
+  if (typeof store.bucket !== "string" || store.bucket === "") {
+    fail("bucket", "must be the name of the bucket the S3 Store keeps its objects in");
+  }
+  if (store.region !== undefined && (typeof store.region !== "string" || store.region === "")) {
+    fail("region", "must be a region name such as us-east-1, or auto for R2");
+  }
+  if (
+    store.endpoint !== undefined &&
+    (typeof store.endpoint !== "string" || !isHttpUrl(store.endpoint))
+  ) {
+    fail("endpoint", "must be the http(s) URL of the S3 API, such as http://minio:9000");
+  }
+  if (store.prefix !== undefined && typeof store.prefix !== "string") {
+    fail("prefix", "must be a key prefix such as yota/");
+  }
+  if (store.pathStyle !== undefined && typeof store.pathStyle !== "boolean") {
+    fail("pathStyle", "must be true or false");
+  }
+  if (!ok) return undefined;
+  const settings: S3StoreSettings = { kind: "s3", bucket: store.bucket as string };
+  for (const setting of ["region", "endpoint", "prefix"] as const) {
+    if (store[setting] !== undefined) settings[setting] = store[setting] as string;
+  }
+  if (store.pathStyle !== undefined) settings.pathStyle = store.pathStyle as boolean;
+  return settings;
 }
 
 function checkAssetDelivery(delivery: unknown, problem: Report): AssetDelivery | undefined {

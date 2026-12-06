@@ -1,6 +1,6 @@
 # Writing a Store
 
-A Store is where yota keeps Updates and Release states. yota's own Stores (in memory today, then local disk, S3-compatible buckets and Cloudflare R2) all pass the same conformance suite. If you want another one, such as Google Cloud Storage or Azure Blob, implement the `Store` contract from `@yotajs/core` and run the suite against it. A Store that passes it works with every Host and with the Publisher.
+A Store is where yota keeps Updates and Release states. yota's own Stores (in memory, local disk and S3-compatible buckets, with Cloudflare R2 to come) all pass the same conformance suite. If you want another one, such as Google Cloud Storage or Azure Blob, implement the `Store` contract from `@yotajs/core` and run the suite against it. A Store that passes it works with every Host and with the Publisher.
 
 ## The contract
 

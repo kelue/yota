@@ -67,7 +67,7 @@ async function runLineCommand(
       channel: stringFlag(flags, "channel") ?? config.defaultChannel,
       runtimeVersion: flags["runtime-version"] as string,
     };
-    await action({ store: openStore(config.store), releaseLine, flags, json });
+    await action({ store: openStore(config.store, env), releaseLine, flags, json });
     return 0;
   } catch (error) {
     // Errors from the Publisher already name the Release line and its current state.

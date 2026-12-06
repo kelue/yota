@@ -41,6 +41,23 @@ describe("validateConfig", () => {
     });
   });
 
+  test("keeps an S3-compatible Store's settings, without credentials", () => {
+    const store = {
+      kind: "s3",
+      bucket: "my-updates",
+      region: "auto",
+      endpoint: "https://account.r2.cloudflarestorage.com",
+      prefix: "yota/",
+      pathStyle: false,
+    };
+
+    expect(validateConfig({ ...minimal, store }).store).toEqual(store);
+    expect(validateConfig({ ...minimal, store: { kind: "s3", bucket: "b" } }).store).toEqual({
+      kind: "s3",
+      bucket: "b",
+    });
+  });
+
   test("defaults a signed URL's expiry to 6 hours", () => {
     const config = validateConfig({ ...minimal, assetDelivery: { mode: "signed" } });
 
@@ -81,6 +98,27 @@ describe("validateConfig", () => {
     ["no Apps", { ...minimal, apps: {} }, /apps.*at least one/],
     ["no Store", { apps: minimal.apps }, /store/],
     ["a local-disk Store without a root", { ...minimal, store: { kind: "fs" } }, /store\.root/],
+    ["an S3 Store without a bucket", { ...minimal, store: { kind: "s3" } }, /store\.bucket/],
+    [
+      "an S3 endpoint that isn't a URL",
+      { ...minimal, store: { kind: "s3", bucket: "b", endpoint: "minio:9000" } },
+      /store\.endpoint/,
+    ],
+    [
+      "an S3 path style that isn't true or false",
+      { ...minimal, store: { kind: "s3", bucket: "b", pathStyle: "yes" } },
+      /store\.pathStyle/,
+    ],
+    [
+      "an empty S3 region",
+      { ...minimal, store: { kind: "s3", bucket: "b", region: "" } },
+      /store\.region/,
+    ],
+    [
+      "an S3 prefix that isn't a string",
+      { ...minimal, store: { kind: "s3", bucket: "b", prefix: 1 } },
+      /store\.prefix/,
+    ],
     [
       "an unknown Asset delivery mode",
       { ...minimal, assetDelivery: { mode: "ftp" } },
@@ -146,6 +184,35 @@ describe("configFromEnv", () => {
     });
   });
 
+  test("reads an S3-compatible Store from YOTA_STORE_ variables", () => {
+    const config = configFromEnv({
+      YOTA_APPS: "my-app",
+      YOTA_STORE: "s3",
+      YOTA_STORE_BUCKET: "my-updates",
+      YOTA_STORE_REGION: "auto",
+      YOTA_STORE_ENDPOINT: "http://minio:9000",
+      YOTA_STORE_PREFIX: "yota",
+      YOTA_STORE_PATH_STYLE: "true",
+    });
+
+    expect(config.store).toEqual({
+      kind: "s3",
+      bucket: "my-updates",
+      region: "auto",
+      endpoint: "http://minio:9000",
+      prefix: "yota",
+      pathStyle: true,
+    });
+    expect(
+      configFromEnv({
+        YOTA_APPS: "my-app",
+        YOTA_STORE: "s3",
+        YOTA_STORE_BUCKET: "b",
+        YOTA_STORE_PATH_STYLE: "false",
+      }).store,
+    ).toEqual({ kind: "s3", bucket: "b", pathStyle: false });
+  });
+
   test("reads a signed URL expiry in seconds", () => {
     const config = configFromEnv({
       YOTA_APPS: "my-app",
@@ -192,6 +259,17 @@ describe("configFromEnv", () => {
         YOTA_ASSET_URL_EXPIRY: "6h",
       },
       /YOTA_ASSET_URL_EXPIRY/,
+    ],
+    ["an S3 Store without a bucket", { YOTA_APPS: "a", YOTA_STORE: "s3" }, /YOTA_STORE_BUCKET/],
+    [
+      "a path style that isn't true or false",
+      { YOTA_APPS: "a", YOTA_STORE: "s3", YOTA_STORE_BUCKET: "b", YOTA_STORE_PATH_STYLE: "yes" },
+      /YOTA_STORE_PATH_STYLE/,
+    ],
+    [
+      "an S3 endpoint that isn't a URL",
+      { YOTA_APPS: "a", YOTA_STORE: "s3", YOTA_STORE_BUCKET: "b", YOTA_STORE_ENDPOINT: "minio" },
+      /YOTA_STORE_ENDPOINT/,
     ],
   ])("rejects %s", (_, env, message) => {
     expect(() => configFromEnv(env)).toThrow(ConfigError);

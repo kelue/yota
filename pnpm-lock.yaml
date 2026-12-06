@@ -221,8 +221,17 @@ importers:
       '@yotajs/store-fs':
         specifier: workspace:*
         version: link:../store-fs
+      '@yotajs/store-s3':
+        specifier: workspace:*
+        version: link:../store-s3
 
   packages/store-fs:
+    dependencies:
+      '@yotajs/core':
+        specifier: workspace:*
+        version: link:../core
+
+  packages/store-s3:
     dependencies:
       '@yotajs/core':
         specifier: workspace:*

@@ -1,6 +1,6 @@
 // The Node Host: a thin adapter from node:http to the core handler (ADR 0002), plus the
 // Node-only parts of turning a configuration into a running server: reading key files and
-// opening the local-disk Store.
+// opening the Store, with S3 credentials from the environment.
 
 import { readFile } from "node:fs/promises";
 import {
@@ -22,10 +22,15 @@ import {
   type YotaConfig,
 } from "@yotajs/core";
 import { createFileStore } from "@yotajs/store-fs";
+import { createS3Store, s3SettingsFromEnv } from "@yotajs/store-s3";
+
+type Env = Record<string, string | undefined>;
 
 export interface CreateHandlerOptions {
   /** Receives the core's log lines. Defaults to one JSON line each on stdout or stderr. */
   logger?: (entry: LogEntry) => void;
+  /** Where an S3-compatible Store's credentials come from. Defaults to `process.env`. */
+  env?: Env;
 }
 
 /**
@@ -55,7 +60,7 @@ export async function createHandler(
     apps[slug] = app;
   }
   return createServer({
-    store: openStore(config.store),
+    store: openStore(config.store, options.env),
     apps,
     defaultChannel: config.defaultChannel,
     basePath: config.basePath,
@@ -64,11 +69,19 @@ export async function createHandler(
   });
 }
 
-/** Opens the Store a configuration names. The Publisher uses it too. */
-export function openStore(settings: StoreSettings): Store {
+/**
+ * Opens the Store a configuration names. The Publisher uses it too. An S3-compatible Store takes
+ * its credentials, and its region and endpoint when the configuration leaves them out, from the
+ * AWS variables in `env`.
+ */
+export function openStore(settings: StoreSettings, env: Env = process.env): Store {
   switch (settings.kind) {
     case "fs":
       return createFileStore({ root: resolve(settings.root) });
+    case "s3": {
+      const { kind: _, ...options } = settings;
+      return createS3Store({ ...s3SettingsFromEnv(env), ...options });
+    }
   }
 }
 

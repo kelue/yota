@@ -12,7 +12,7 @@ import {
 } from "@yotajs/core";
 import { createFileStore } from "@yotajs/store-fs";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { createHandler, type NodeHost, startNodeHost } from "../src/index.ts";
+import { createHandler, type NodeHost, openStore, startNodeHost } from "../src/index.ts";
 
 let dir: string;
 let host: NodeHost | undefined;
@@ -120,6 +120,59 @@ describe("the Node Host", () => {
     });
 
     expect(result.type).toBe("manifest");
+  });
+
+  const s3 = {
+    endpoint: process.env.YOTA_TEST_S3_ENDPOINT,
+    bucket: process.env.YOTA_TEST_S3_BUCKET,
+    accessKeyId: process.env.YOTA_TEST_S3_ACCESS_KEY_ID,
+    secretAccessKey: process.env.YOTA_TEST_S3_SECRET_ACCESS_KEY,
+  };
+  test.skipIf(!(s3.endpoint && s3.bucket && s3.accessKeyId && s3.secretAccessKey))(
+    "serves from an S3-compatible Store with credentials from the AWS variables",
+    async () => {
+      const env = {
+        AWS_ACCESS_KEY_ID: s3.accessKeyId,
+        AWS_SECRET_ACCESS_KEY: s3.secretAccessKey,
+        AWS_ENDPOINT_URL_S3: s3.endpoint,
+      };
+      const config = configFromEnv({
+        YOTA_APPS: "my-app",
+        YOTA_STORE: "s3",
+        YOTA_STORE_BUCKET: s3.bucket,
+        YOTA_STORE_PREFIX: `host-node/${crypto.randomUUID()}`,
+        YOTA_ASSET_DELIVERY: "signed",
+      });
+      const published = await publish({
+        store: openStore(config.store, env),
+        releaseLine,
+        expoExport: smallExport(),
+      });
+
+      host = await startNodeHost({
+        handler: await createHandler(config, { env }),
+        port: 0,
+        hostname: "127.0.0.1",
+      });
+      const result = await verifyUpdateCheck({
+        url: `${host.url}/my-app/manifest`,
+        platform: "ios",
+        runtimeVersion: "1.0.0",
+      });
+
+      expect(result.type).toBe("manifest");
+      if (result.type !== "manifest") return;
+      expect(result.manifest.id).toBe(published.update.id);
+      expect(result.manifest.launchAsset.url.startsWith(`${s3.endpoint}/`)).toBe(true);
+      expect(result.manifest.launchAsset.url).toMatch(/X-Amz-Signature=/);
+      expect(result.downloads).toHaveLength(2);
+    },
+  );
+
+  test("says which variables an S3-compatible Store needs when credentials are missing", () => {
+    expect(() => openStore({ kind: "s3", bucket: "updates" }, {})).toThrow(
+      /AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY/,
+    );
   });
 
   test("names the App and the file when a key file can't be read", async () => {
