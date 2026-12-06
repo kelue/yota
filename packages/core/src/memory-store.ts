@@ -15,7 +15,8 @@ import type {
  * state with it, and Asset bytes are copied.
  */
 export function createMemoryStore(): Store {
-  const releaseStates = new Map<string, string>();
+  const releaseStates = new Map<string, { json: string; version: string }>();
+  let versions = 0;
   const updates = new Map<string, Map<string, string>>();
   const manifests = new Map<string, string>();
   const assets = new Map<string, AssetBlob>();
@@ -28,10 +29,16 @@ export function createMemoryStore(): Store {
 
   return {
     async getReleaseState(line) {
-      return parse<ReleaseState>(releaseStates.get(lineKey(line)));
+      const stored = releaseStates.get(lineKey(line));
+      return stored && { state: JSON.parse(stored.json) as ReleaseState, version: stored.version };
     },
-    async putReleaseState(line, state) {
-      releaseStates.set(lineKey(line), JSON.stringify(state));
+    async compareAndSwapReleaseState(line, state, expectedVersion) {
+      // No await between the check and the write, so this is atomic.
+      const key = lineKey(line);
+      if (releaseStates.get(key)?.version !== expectedVersion) return { swapped: false };
+      const version = String(++versions);
+      releaseStates.set(key, { json: JSON.stringify(state), version });
+      return { swapped: true, version };
     },
 
     async getUpdate(line, updateId) {

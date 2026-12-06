@@ -14,6 +14,7 @@ export {
   type ReleaseLineHistory,
   type ReleaseLineOptions,
   type ReleaseStateChange,
+  ReleaseStateConflictError,
   ReleaseStateError,
   type RollBackToUpdateOptions,
   type RollBackToUpdateResult,
@@ -39,7 +40,9 @@ export type {
   Store,
   StoredAsset,
   StoredManifest,
+  SwapResult,
   UpdateRecord,
+  VersionedReleaseState,
 } from "./store.ts";
 export {
   type CodeSigningOptions,

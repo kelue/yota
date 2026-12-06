@@ -7,11 +7,26 @@
  *
  * A missing object is reported as `undefined` (or `false`), never as an error. Errors are for
  * when the Store can't answer at all.
+ *
+ * Release states are only ever written by compare-and-swap, so two Publishers working on the
+ * same Release line can't silently overwrite each other (ADR 0003).
  */
 export interface Store {
-  /** The Release line's state, or `undefined` when nothing has been published to it. */
-  getReleaseState(line: ReleaseLine): Promise<ReleaseState | undefined>;
-  putReleaseState(line: ReleaseLine, state: ReleaseState): Promise<void>;
+  /**
+   * The Release line's state with its version, or `undefined` when nothing has been published
+   * to it.
+   */
+  getReleaseState(line: ReleaseLine): Promise<VersionedReleaseState | undefined>;
+  /**
+   * Writes the Release state only if the stored version is still `expectedVersion`, or, when
+   * that's `undefined`, only if the line has no Release state yet. Atomic: of two writes made
+   * over the same version, at most one swaps. A lost race is `{ swapped: false }`, not an error.
+   */
+  compareAndSwapReleaseState(
+    line: ReleaseLine,
+    state: ReleaseState,
+    expectedVersion: string | undefined,
+  ): Promise<SwapResult>;
 
   /** The Update record, or `undefined` when the Release line has no Update with that id. */
   getUpdate(line: ReleaseLine, updateId: string): Promise<UpdateRecord | undefined>;
@@ -47,6 +62,14 @@ export interface ReleaseLine {
   channel: string;
   runtimeVersion: string;
 }
+
+export interface VersionedReleaseState {
+  state: ReleaseState;
+  /** An opaque token that changes on every write, such as an ETag. */
+  version: string;
+}
+
+export type SwapResult = { swapped: true; version: string } | { swapped: false };
 
 /** The status of a Release line, and its Head. */
 export type ReleaseState =

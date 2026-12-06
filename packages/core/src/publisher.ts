@@ -59,6 +59,14 @@ export class ReleaseStateError extends Error {
   override name = "ReleaseStateError";
 }
 
+/**
+ * Thrown when another Publisher operation changed the Release line between this operation
+ * reading its Release state and writing it. This operation changed nothing.
+ */
+export class ReleaseStateConflictError extends Error {
+  override name = "ReleaseStateConflictError";
+}
+
 /** Thrown when a Release line has no Update with the given id. */
 export class UpdateNotFoundError extends Error {
   override name = "UpdateNotFoundError";
@@ -76,7 +84,8 @@ export async function publish(options: PublishOptions): Promise<PublishResult> {
   const { app } = releaseLine;
   const exported = await readExportMetadata(expoExport);
   const platforms = selectPlatforms(exported, options.platforms);
-  const previousReleaseState = await store.getReleaseState(releaseLine);
+  const current = await store.getReleaseState(releaseLine);
+  const previousReleaseState = current?.state;
 
   const references = new Map<string, AssetReference>();
   const uploadAsset = async (path: string, contentType: string): Promise<AssetReference> => {
@@ -137,7 +146,7 @@ export async function publish(options: PublishOptions): Promise<PublishResult> {
   } else {
     releaseState = { status: "paused", head: update.id, pausedAt: new Date().toISOString() };
   }
-  await store.putReleaseState(releaseLine, releaseState);
+  await swapReleaseState(store, releaseLine, releaseState, current?.version);
   return {
     releaseLine,
     update,
@@ -170,7 +179,8 @@ export interface PauseResult extends ReleaseStateChange {
  */
 export async function pause(options: PauseOptions): Promise<PauseResult> {
   const { store, releaseLine } = options;
-  const previousReleaseState = await store.getReleaseState(releaseLine);
+  const current = await store.getReleaseState(releaseLine);
+  const previousReleaseState = current?.state;
   if (previousReleaseState === undefined) {
     throw new ReleaseStateError(`Can't pause ${lineName(releaseLine)}: nothing has been published`);
   }
@@ -193,14 +203,15 @@ export async function pause(options: PauseOptions): Promise<PauseResult> {
     pausedAt: new Date().toISOString(),
     ...(options.reason === undefined ? {} : { reason: options.reason }),
   };
-  await store.putReleaseState(releaseLine, releaseState);
+  await swapReleaseState(store, releaseLine, releaseState, current?.version);
   return { releaseLine, releaseState, previousReleaseState, changed: true };
 }
 
 /** Resumes a Paused Release line, offering its Head again. A no-op on a Live line. */
 export async function resume(options: ReleaseLineOptions): Promise<PauseResult> {
   const { store, releaseLine } = options;
-  const previousReleaseState = await store.getReleaseState(releaseLine);
+  const current = await store.getReleaseState(releaseLine);
+  const previousReleaseState = current?.state;
   if (previousReleaseState === undefined) {
     throw new ReleaseStateError(
       `Can't resume ${lineName(releaseLine)}: nothing has been published`,
@@ -220,7 +231,7 @@ export async function resume(options: ReleaseLineOptions): Promise<PauseResult> 
     };
   }
   const releaseState: ReleaseState = { status: "live", head: previousReleaseState.head };
-  await store.putReleaseState(releaseLine, releaseState);
+  await swapReleaseState(store, releaseLine, releaseState, current?.version);
   return { releaseLine, releaseState, previousReleaseState, changed: true };
 }
 
@@ -253,7 +264,8 @@ export async function rollBackToUpdate(
 ): Promise<RollBackToUpdateResult> {
   const { store, releaseLine, updateId } = options;
   const { app } = releaseLine;
-  const previousReleaseState = await store.getReleaseState(releaseLine);
+  const current = await store.getReleaseState(releaseLine);
+  const previousReleaseState = current?.state;
   const source = await store.getUpdate(releaseLine, updateId);
   if (source === undefined) {
     throw new UpdateNotFoundError(`${lineName(releaseLine)} has no Update ${updateId}`);
@@ -284,7 +296,7 @@ export async function rollBackToUpdate(
   }
   await store.putUpdate(releaseLine, update);
   const releaseState: ReleaseState = { status: "live", head: update.id };
-  await store.putReleaseState(releaseLine, releaseState);
+  await swapReleaseState(store, releaseLine, releaseState, current?.version);
   return { releaseLine, update, releaseState, previousReleaseState };
 }
 
@@ -304,7 +316,8 @@ async function laterThanEveryUpdate(store: Store, line: ReleaseLine): Promise<st
  */
 export async function rollBackToEmbedded(options: ReleaseLineOptions): Promise<ReleaseStateChange> {
   const { store, releaseLine } = options;
-  const previousReleaseState = await store.getReleaseState(releaseLine);
+  const current = await store.getReleaseState(releaseLine);
+  const previousReleaseState = current?.state;
   const replacedHead =
     previousReleaseState?.status === "rolledBackToEmbedded"
       ? previousReleaseState.replacedHead
@@ -314,7 +327,7 @@ export async function rollBackToEmbedded(options: ReleaseLineOptions): Promise<R
     commitTime: new Date().toISOString(),
     ...(replacedHead === undefined ? {} : { replacedHead }),
   };
-  await store.putReleaseState(releaseLine, releaseState);
+  await swapReleaseState(store, releaseLine, releaseState, current?.version);
   return { releaseLine, releaseState, previousReleaseState };
 }
 
@@ -329,15 +342,38 @@ export interface ReleaseLineHistory {
 /** A Release line's Updates and current state, for picking a rollback target. */
 export async function history(options: ReleaseLineOptions): Promise<ReleaseLineHistory> {
   const { store, releaseLine } = options;
-  const [releaseState, updates] = await Promise.all([
+  const [current, updates] = await Promise.all([
     store.getReleaseState(releaseLine),
     store.listUpdates(releaseLine),
   ]);
+  const releaseState = current?.state;
   updates.sort(
     (a, b) =>
       Date.parse(b.createdAt) - Date.parse(a.createdAt) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
   );
   return { releaseLine, releaseState, updates };
+}
+
+/**
+ * Writes the Release state over the version the operation read, as its last write. Anything an
+ * operation wrote before a conflict is an orphan nothing references.
+ */
+async function swapReleaseState(
+  store: Store,
+  line: ReleaseLine,
+  state: ReleaseState,
+  expectedVersion: string | undefined,
+): Promise<void> {
+  const result = await store.compareAndSwapReleaseState(line, state, expectedVersion);
+  if (!result.swapped) {
+    throw new ReleaseStateConflictError(
+      `${capitalize(lineName(line))} changed while it ran, so nothing was changed. Check its history and try again.`,
+    );
+  }
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 function lineName(line: ReleaseLine): string {
