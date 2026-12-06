@@ -1,0 +1,186 @@
+import { sha256, toBase64Url } from "./hash.ts";
+import {
+  dispositionName,
+  type MultipartPart,
+  multipartBoundary,
+  parseMultipart,
+} from "./multipart.ts";
+import type { Manifest } from "./protocol.ts";
+import type { Platform } from "./store.ts";
+
+export interface UpdateCheckOptions {
+  /** The App's manifest URL, such as `https://updates.example.com/my-app/manifest`. */
+  url: string | URL;
+  platform: Platform;
+  runtimeVersion: string;
+  /** Sent as `expo-channel-name`. Omit it to act like a binary built without a Channel. */
+  channel?: string;
+  /** Sent as `expo-current-update-id`: the Update the device is running. */
+  currentUpdateId?: string;
+  /** How to send requests: a core handler, or `fetch` for a deployed server. Defaults to `fetch`. */
+  fetch?: (request: Request) => Promise<Response>;
+}
+
+export type UpdateCheckResult =
+  | { type: "manifest"; manifest: Manifest; headers: Headers; part: MultipartPart }
+  | { type: "directive"; directive: ReceivedDirective; headers: Headers; part: MultipartPart };
+
+/** A Directive as received: any `type`, with whatever parameters the server sent. */
+export interface ReceivedDirective {
+  type: string;
+  parameters?: Record<string, unknown>;
+}
+
+/** Thrown when a response isn't what a device would accept. */
+export class VerificationError extends Error {
+  override name = "VerificationError";
+}
+
+/**
+ * Runs an Update check the way a device does and checks the answer: a well-formed multipart
+ * response with the protocol headers and exactly one part, and for a Manifest, every Asset
+ * downloaded and matched against its hash. Throws a VerificationError on the first problem.
+ */
+export async function verifyUpdateCheck(options: UpdateCheckOptions): Promise<UpdateCheckResult> {
+  const send = options.fetch ?? fetch;
+  const headers = new Headers({
+    accept: "multipart/mixed,application/expo+json,application/json",
+    "expo-protocol-version": "1",
+    "expo-platform": options.platform,
+    "expo-runtime-version": options.runtimeVersion,
+  });
+  if (options.channel !== undefined) headers.set("expo-channel-name", options.channel);
+  if (options.currentUpdateId !== undefined) {
+    headers.set("expo-current-update-id", options.currentUpdateId);
+  }
+
+  const response = await send(new Request(options.url, { headers }));
+  if (response.status !== 200) {
+    throw new VerificationError(`Update check answered with status ${response.status}`);
+  }
+  expectHeader(response.headers, "expo-protocol-version", "1");
+  expectHeader(response.headers, "expo-sfv-version", "0");
+
+  const boundary = multipartBoundary(response.headers.get("content-type"));
+  if (boundary === undefined) {
+    throw new VerificationError(
+      `Expected a multipart/mixed response with a boundary, got ${response.headers.get("content-type")}`,
+    );
+  }
+  let parts: MultipartPart[];
+  try {
+    parts = parseMultipart(await response.text(), boundary);
+  } catch (error) {
+    throw new VerificationError(`Malformed multipart body: ${(error as Error).message}`);
+  }
+  const [part, ...rest] = parts;
+  if (part === undefined || rest.length > 0) {
+    throw new VerificationError(`Expected exactly one part, got ${parts.length}`);
+  }
+
+  const mediaType = part.headers.get("content-type")?.split(";")[0]?.trim();
+  if (mediaType !== "application/json") {
+    throw new VerificationError(`Part content-type is ${part.headers.get("content-type")}`);
+  }
+  const name = dispositionName(part.headers.get("content-disposition"));
+  const body = parseJson(part.body);
+
+  if (name === "directive") {
+    if (!isObject(body) || typeof body.type !== "string") {
+      throw new VerificationError("Directive has no type");
+    }
+    if (body.parameters !== undefined && !isObject(body.parameters)) {
+      throw new VerificationError("Directive parameters is not an object");
+    }
+    const directive = body as unknown as ReceivedDirective;
+    return { type: "directive", directive, headers: response.headers, part };
+  }
+  if (name === "manifest") {
+    const manifest = checkManifestShape(body, options.runtimeVersion);
+    for (const asset of [manifest.launchAsset, ...manifest.assets]) {
+      await checkAsset(send, asset);
+    }
+    return { type: "manifest", manifest, headers: response.headers, part };
+  }
+  throw new VerificationError(`Unexpected part name: ${name}`);
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function checkManifestShape(body: unknown, runtimeVersion: string): Manifest {
+  if (!isObject(body)) throw new VerificationError("Manifest is not an object");
+  if (typeof body.id !== "string" || !UUID.test(body.id)) {
+    throw new VerificationError(`Manifest id is not a UUID: ${String(body.id)}`);
+  }
+  if (typeof body.createdAt !== "string" || Number.isNaN(Date.parse(body.createdAt))) {
+    throw new VerificationError(`Manifest createdAt is not a date: ${String(body.createdAt)}`);
+  }
+  if (body.runtimeVersion !== runtimeVersion) {
+    throw new VerificationError(
+      `Manifest runtimeVersion is ${String(body.runtimeVersion)}, expected ${runtimeVersion}`,
+    );
+  }
+  checkAssetShape(body.launchAsset, "launchAsset");
+  if (!Array.isArray(body.assets)) throw new VerificationError("Manifest assets is not a list");
+  body.assets.forEach((asset, index) => {
+    checkAssetShape(asset, `assets[${index}]`);
+  });
+  if (!isObject(body.metadata)) throw new VerificationError("Manifest metadata is not an object");
+  if (body.extra !== undefined && !isObject(body.extra)) {
+    throw new VerificationError("Manifest extra is not an object");
+  }
+  return body as unknown as Manifest;
+}
+
+function checkAssetShape(asset: unknown, where: string): void {
+  if (!isObject(asset)) throw new VerificationError(`Manifest ${where} is not an object`);
+  for (const field of ["hash", "key", "contentType", "url"]) {
+    if (typeof asset[field] !== "string" || asset[field] === "") {
+      throw new VerificationError(`Manifest ${where}.${field} is missing`);
+    }
+  }
+  if (asset.fileExtension !== undefined && !String(asset.fileExtension).startsWith(".")) {
+    throw new VerificationError(`Manifest ${where}.fileExtension has no leading dot`);
+  }
+}
+
+/** Downloads an Asset as a device would, and checks its content type and SHA-256. */
+async function checkAsset(
+  send: (request: Request) => Promise<Response>,
+  asset: Manifest["launchAsset"],
+): Promise<void> {
+  const response = await send(new Request(asset.url, { headers: { accept: asset.contentType } }));
+  if (response.status !== 200) {
+    throw new VerificationError(`Asset ${asset.key} answered with status ${response.status}`);
+  }
+  const contentType = response.headers.get("content-type");
+  if (contentType !== asset.contentType) {
+    throw new VerificationError(
+      `Asset ${asset.key} has content-type ${contentType}, expected ${asset.contentType}`,
+    );
+  }
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const hash = toBase64Url(await sha256(bytes));
+  if (hash !== asset.hash) {
+    throw new VerificationError(`Asset ${asset.key} has hash ${hash}, expected ${asset.hash}`);
+  }
+}
+
+function expectHeader(headers: Headers, name: string, expected: string): void {
+  const actual = headers.get(name);
+  if (actual !== expected) {
+    throw new VerificationError(`Expected ${name}: ${expected}, got ${actual}`);
+  }
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new VerificationError("Part body is not valid JSON");
+  }
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
