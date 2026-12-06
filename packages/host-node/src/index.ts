@@ -82,6 +82,10 @@ export function openStore(settings: StoreSettings, env: Env = process.env): Stor
       const { kind: _, ...options } = settings;
       return createS3Store({ ...s3SettingsFromEnv(env), ...options });
     }
+    case "r2":
+      throw new Error(
+        "An R2 binding only exists inside a Worker. To reach the same bucket from here, use YOTA_STORE=s3 with YOTA_STORE_REGION=auto and YOTA_STORE_ENDPOINT=https://<account id>.r2.cloudflarestorage.com",
+      );
   }
 }
 

@@ -20,7 +20,7 @@ import {
   type StateDocument,
   stateDocument,
 } from "./layout.ts";
-import { type Credentials, presignUrl, sha256Hex, signRequest } from "./sigv4.ts";
+import { type Credentials, presignUrl, sha256Hex, signRequest, utf8 } from "./sigv4.ts";
 
 export type { Credentials } from "./sigv4.ts";
 export { presignUrl, signRequest } from "./sigv4.ts";
@@ -124,7 +124,7 @@ export function createS3Store(options: S3StoreOptions): Store {
   const putJson = async (key: string, value: unknown, headers: Record<string, string> = {}) =>
     request("PUT", objectUrl(key), {
       headers: { "content-type": "application/json", ...headers },
-      body: new TextEncoder().encode(JSON.stringify(value)),
+      body: utf8(JSON.stringify(value)),
     });
 
   const putJsonOrFail = async (key: string, value: unknown) => {

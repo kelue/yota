@@ -175,6 +175,12 @@ describe("the Node Host", () => {
     );
   });
 
+  test("explains that an R2 binding Store needs a Worker, and what to use instead", () => {
+    expect(() => openStore({ kind: "r2", binding: "UPDATES" }, {})).toThrow(
+      /R2 binding.*Worker.*YOTA_STORE=s3.*r2\.cloudflarestorage\.com/,
+    );
+  });
+
   test("names the App and the file when a key file can't be read", async () => {
     const config = validateConfig({
       apps: { "my-app": { privateKey: { file: join(dir, "missing.pem") } } },

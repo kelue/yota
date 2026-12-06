@@ -1,4 +1,12 @@
 /** SHA-256 of the bytes, as raw digest bytes. */
+/**
+ * A string's UTF-8 bytes. TextEncoder always returns an ArrayBuffer-backed array; the Workers
+ * runtime's types just don't say so, and WebCrypto wants it said.
+ */
+export function utf8(text: string): Uint8Array<ArrayBuffer> {
+  return new TextEncoder().encode(text) as Uint8Array<ArrayBuffer>;
+}
+
 export async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
 }

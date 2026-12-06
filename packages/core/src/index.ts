@@ -8,6 +8,7 @@ export {
   DEFAULT_SIGNED_URL_EXPIRY_SECONDS,
   isAppSlug,
   type KeySource,
+  type R2StoreSettings,
   type S3StoreSettings,
   type StoreSettings,
   validateConfig,

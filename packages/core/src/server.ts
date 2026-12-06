@@ -1,5 +1,5 @@
 import { isAppSlug } from "./config.ts";
-import { fromHex, toBase64, toBase64Url } from "./hash.ts";
+import { fromHex, toBase64, toBase64Url, utf8 } from "./hash.ts";
 import { importPrivateKey, type PrivateKeyDer, parsePrivateKeyPem, sign } from "./keys.ts";
 import { buildMultipart, randomBoundary } from "./multipart.ts";
 import { negotiateFormat, type ResponseFormat } from "./negotiation.ts";
@@ -386,7 +386,7 @@ async function encodeResponse(
 
 /** `expo-signature` for a body: RSASSA-PKCS1-v1_5 over SHA-256 of its exact UTF-8 bytes. */
 async function signatureHeader(json: string, signingKey: SigningKey): Promise<string> {
-  const signature = await sign(await signingKey.key(), new TextEncoder().encode(json));
+  const signature = await sign(await signingKey.key(), utf8(json));
   return serializeDictionary({
     sig: toBase64(signature),
     keyid: signingKey.keyId,

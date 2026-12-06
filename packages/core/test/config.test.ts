@@ -58,6 +58,17 @@ describe("validateConfig", () => {
     });
   });
 
+  test("keeps an R2 binding Store's settings, defaulting the binding to UPDATES", () => {
+    expect(
+      validateConfig({ ...minimal, store: { kind: "r2", binding: "MY_BUCKET", prefix: "yota" } })
+        .store,
+    ).toEqual({ kind: "r2", binding: "MY_BUCKET", prefix: "yota" });
+    expect(validateConfig({ ...minimal, store: { kind: "r2" } }).store).toEqual({
+      kind: "r2",
+      binding: "UPDATES",
+    });
+  });
+
   test("defaults a signed URL's expiry to 6 hours", () => {
     const config = validateConfig({ ...minimal, assetDelivery: { mode: "signed" } });
 
@@ -113,6 +124,11 @@ describe("validateConfig", () => {
       "an empty S3 region",
       { ...minimal, store: { kind: "s3", bucket: "b", region: "" } },
       /store\.region/,
+    ],
+    [
+      "an R2 binding name that isn't a JavaScript identifier",
+      { ...minimal, store: { kind: "r2", binding: "my-bucket" } },
+      /store\.binding/,
     ],
     [
       "an S3 prefix that isn't a string",
@@ -213,6 +229,17 @@ describe("configFromEnv", () => {
     ).toEqual({ kind: "s3", bucket: "b", pathStyle: false });
   });
 
+  test("reads an R2 binding Store from YOTA_STORE_ variables", () => {
+    const config = configFromEnv({
+      YOTA_APPS: "my-app",
+      YOTA_STORE: "r2",
+      YOTA_STORE_BINDING: "MY_BUCKET",
+      YOTA_STORE_PREFIX: "yota",
+    });
+
+    expect(config.store).toEqual({ kind: "r2", binding: "MY_BUCKET", prefix: "yota" });
+  });
+
   test("reads a signed URL expiry in seconds", () => {
     const config = configFromEnv({
       YOTA_APPS: "my-app",
@@ -261,6 +288,11 @@ describe("configFromEnv", () => {
       /YOTA_ASSET_URL_EXPIRY/,
     ],
     ["an S3 Store without a bucket", { YOTA_APPS: "a", YOTA_STORE: "s3" }, /YOTA_STORE_BUCKET/],
+    [
+      "an R2 binding name that isn't a JavaScript identifier",
+      { YOTA_APPS: "a", YOTA_STORE: "r2", YOTA_STORE_BINDING: "my bucket" },
+      /YOTA_STORE_BINDING/,
+    ],
     [
       "a path style that isn't true or false",
       { YOTA_APPS: "a", YOTA_STORE: "s3", YOTA_STORE_BUCKET: "b", YOTA_STORE_PATH_STYLE: "yes" },

@@ -2,7 +2,7 @@
 // against the Store contract only and uses no test framework, so a Store can run it under Vitest,
 // node:test or the Workers test pool alike. See docs/writing-a-store.md.
 
-import { sha256, toHex } from "./hash.ts";
+import { sha256, toHex, utf8 } from "./hash.ts";
 import type {
   AssetDeliveryMode,
   ReleaseLine,
@@ -309,7 +309,7 @@ async function roundTripsAssets(store: Store): Promise<void> {
   for (const [bytes, contentType] of [
     [binaryBytes(70_000), "image/png"],
     [binaryBytes(1, 9), "font/ttf"],
-    [new TextEncoder().encode("export default 1;\n"), "application/javascript"],
+    [utf8("export default 1;\n"), "application/javascript"],
   ] as const) {
     const address = await addressOf(bytes);
     await store.putAsset(APP, address, { contentType, bytes });

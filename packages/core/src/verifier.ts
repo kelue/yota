@@ -1,4 +1,4 @@
-import { fromBase64, sha256, toBase64Url } from "./hash.ts";
+import { fromBase64, sha256, toBase64Url, utf8 } from "./hash.ts";
 import { importPublicKey, verify } from "./keys.ts";
 import {
   dispositionName,
@@ -276,7 +276,7 @@ async function checkSignature(
   } catch {
     throw new VerificationError("expo-signature sig is not base64");
   }
-  const valid = await verify(publicKey, signature, new TextEncoder().encode(part.body));
+  const valid = await verify(publicKey, signature, utf8(part.body));
   if (!valid) throw new VerificationError("The signature doesn't match the part body");
 }
 

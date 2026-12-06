@@ -12,14 +12,15 @@ Every Host reads the same configuration from environment variables. The variable
 | `YOTA_APP_<NAME>_PRIVATE_KEY_FILE` | no | The path of the App's PEM file, instead of the PEM text. Node Host only. |
 | `YOTA_DEFAULT_CHANNEL` | no | The Channel for Update checks that don't name one. Defaults to `production`. |
 | `YOTA_BASE_PATH` | no | A path prefix to mount under, such as `/updates`. Defaults to none. |
-| `YOTA_STORE` | yes | The Store: `fs` for the local-disk Store, `s3` for an S3-compatible bucket. The R2 Store adds its own kind. |
+| `YOTA_STORE` | yes | The Store: `fs` for the local-disk Store, `s3` for an S3-compatible bucket, `r2` for an R2 binding (Worker Host only). |
 | `YOTA_STORE_ROOT` | for `fs` | The directory the local-disk Store keeps its files in. |
 | `YOTA_STORE_BUCKET` | for `s3` | The bucket, which must already exist. |
 | `YOTA_STORE_REGION` | no | For `s3`: the bucket's region. Defaults to `AWS_REGION`, then `AWS_DEFAULT_REGION`, then `us-east-1`. Use `auto` for R2. |
 | `YOTA_STORE_ENDPOINT` | no | For `s3`: the S3 API endpoint of a service other than AWS, such as `http://minio:9000`. Defaults to `AWS_ENDPOINT_URL_S3`, then `AWS_ENDPOINT_URL`, then AWS S3 in the region. |
-| `YOTA_STORE_PREFIX` | no | For `s3`: a key prefix, so several deployments can share a bucket. |
+| `YOTA_STORE_PREFIX` | no | For `s3` and `r2`: a key prefix, so several deployments can share a bucket. |
+| `YOTA_STORE_BINDING` | no | For `r2`: the R2 binding's name in the Wrangler config. Defaults to `UPDATES`. |
 | `YOTA_STORE_PATH_STYLE` | no | For `s3`: `true` to put the bucket in the URL path (`endpoint/bucket/key`), `false` for the bucket's own host name. Defaults to `true` with an endpoint, which is what MinIO needs, and `false` for AWS. |
-| `YOTA_ASSET_DELIVERY` | no | How devices fetch Assets: `proxied` (through the Host, the default), `public` or `signed`. The Store must support the mode. The local-disk Store supports `proxied` only; the S3-compatible Store supports all three. |
+| `YOTA_ASSET_DELIVERY` | no | How devices fetch Assets: `proxied` (through the Host, the default), `public` or `signed`. The Store must support the mode. The local-disk Store supports `proxied` only, the R2 binding Store `proxied` and `public`, and the S3-compatible Store all three. |
 | `YOTA_ASSET_BASE_URL` | for `public` | The http(s) URL in front of the Store, such as a CDN. |
 | `YOTA_ASSET_URL_EXPIRY` | no | For `signed`: how long signed URLs last, in seconds. Defaults to 21600 (6 hours). |
 
@@ -52,7 +53,7 @@ yota serve
 
 ## The R2 binding Store
 
-`@yotajs/store-r2` keeps everything in a Cloudflare R2 bucket bound to a Worker, through the binding itself: `createR2Store({ bucket: env.UPDATES, prefix })`. It needs no S3 credentials, and R2 doesn't charge for egress. It supports `proxied` and `public` Asset delivery. Signed URLs need S3 credentials, so for `signed`, use the S3-compatible Store against R2's S3 endpoint instead.
+`YOTA_STORE=r2` keeps everything in a Cloudflare R2 bucket bound to the Worker, through the binding itself, so it only works in [the Worker Host](#the-worker-host). It needs no S3 credentials, and R2 doesn't charge for egress. It supports `proxied` and `public` Asset delivery. Signed URLs need S3 credentials, so for `signed`, use the S3-compatible Store against R2's S3 endpoint instead.
 
 It uses the same object layout as the S3-compatible Store, so the usual setup is to publish over R2's S3 API from the CLI and serve from the binding in the Worker. Give both the same bucket and prefix. To publish, create an R2 API token with read and write access to the bucket, and use its access key:
 
@@ -138,6 +139,30 @@ If the function can't start (invalid configuration, an unreadable secret), each 
 5. Check the deployment as a device would, with `yota verify --url <ServerUrl> --app my-app ...` (see [the CLI docs](cli.md)).
 
 Deleting the stack keeps the bucket, so published Updates are never deleted by accident.
+
+## The Worker Host
+
+`@yotajs/host-worker` runs the server as a Cloudflare Worker. Its default export is the Worker, so point Wrangler's `main` at it. Vars set the configuration above, and keys go in Worker secrets, which reach the Worker as variables: `YOTA_APP_<NAME>_PRIVATE_KEY`. The Store is `YOTA_STORE=r2` with an R2 binding, or `YOTA_STORE=s3` with `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` as secrets (use that for `signed` delivery). Key files aren't read.
+
+If the Worker can't start (invalid configuration, a missing binding), each request gets a 500 and the log gets a `"event":"startupError"` line saying why. The next request tries again.
+
+### Deploying a Worker
+
+[`packages/host-worker/wrangler.jsonc`](../packages/host-worker/wrangler.jsonc) is a Wrangler template: the Worker, its vars, and an R2 bucket bound as `UPDATES`. Edit `YOTA_APPS` and the bucket name, then from `packages/host-worker`:
+
+```bash
+npx wrangler r2 bucket create yota-updates
+```
+
+```bash
+npx wrangler secret put YOTA_APP_MY_APP_PRIVATE_KEY < ../../keys/private-key.pem
+```
+
+```bash
+npx wrangler deploy
+```
+
+The update URL is the Worker's URL plus `/<app>/manifest`, such as `https://yota.<your subdomain>.workers.dev/my-app/manifest`. Publish to the bucket over R2's S3 API, as [the R2 binding Store](#the-r2-binding-store) describes, then check the Worker with `yota verify`.
 
 ## Health and logs
 
