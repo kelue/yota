@@ -370,8 +370,8 @@ async function swapReleaseState(
   if (!result.swapped) {
     throw new ReleaseStateConflictError(
       `${capitalize(lineName(line))} changed while this operation ran, so this operation didn't touch its Release state. ` +
-        "Anything written before that is an orphan devices are never offered, though an Update record " +
-        "from it still shows in history. Check the history and try again.",
+        "Anything it wrote before then is an orphan that devices are never offered, " +
+        "but an orphaned Update record still shows in history. Check the history and try again.",
     );
   }
 }
