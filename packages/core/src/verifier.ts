@@ -199,7 +199,12 @@ async function checkAsset(
   send: (request: Request) => Promise<Response>,
   asset: Manifest["launchAsset"],
 ): Promise<AssetDownload> {
-  const response = await send(new Request(asset.url, { headers: { accept: asset.contentType } }));
+  let response: Response;
+  try {
+    response = await send(new Request(asset.url, { headers: { accept: asset.contentType } }));
+  } catch (error) {
+    throw downloadFailed(asset, error);
+  }
   if (response.status !== 200) {
     throw new VerificationError(`Asset ${asset.key} answered with status ${response.status}`);
   }
@@ -209,12 +214,50 @@ async function checkAsset(
       `Asset ${asset.key} has content-type ${contentType}, expected ${asset.contentType}`,
     );
   }
-  const bytes = new Uint8Array(await response.arrayBuffer());
+  let bytes: Uint8Array<ArrayBuffer>;
+  try {
+    bytes = new Uint8Array(await response.arrayBuffer());
+  } catch (error) {
+    throw downloadFailed(asset, error);
+  }
   const hash = toBase64Url(await sha256(bytes));
   if (hash !== asset.hash) {
     throw new VerificationError(`Asset ${asset.key} has hash ${hash}, expected ${asset.hash}`);
   }
   return { key: asset.key, size: bytes.length };
+}
+
+/**
+ * A network failure (DNS, a refused connection, a timeout, a dropped connection) while
+ * downloading an Asset, told apart from the Update check failing. It names the Asset and where
+ * it was fetched from, but never the URL's query: a presigned URL carries its signature and
+ * credentials there.
+ */
+function downloadFailed(asset: Manifest["launchAsset"], error: unknown): VerificationError {
+  const query = /[?#].*$/.exec(asset.url)?.[0];
+  let reason = describeError(error);
+  if (query !== undefined) reason = reason.replaceAll(query, "");
+  return new VerificationError(
+    `Asset ${asset.key} couldn't be downloaded from ${withoutQuery(asset.url)}: ${reason}`,
+    { cause: error },
+  );
+}
+
+/** A URL's scheme, host and path, without credentials, query or fragment. */
+function withoutQuery(url: string): string {
+  try {
+    const { protocol, host, pathname } = new URL(url);
+    return `${protocol}//${host}${pathname}`;
+  } catch {
+    return url.split(/[?#]/, 1)[0] ?? "";
+  }
+}
+
+/** An error's message, with fetch's reason from `cause`: "fetch failed: Connect Timeout Error". */
+function describeError(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const cause = error.cause instanceof Error ? error.cause.message : "";
+  return cause === "" ? error.message : `${error.message}: ${cause}`;
 }
 
 const ALGORITHM = "rsa-v1_5-sha256";
