@@ -257,9 +257,13 @@ export interface RollBackToUpdateResult extends ReleaseStateChange {
  * record of its source. Devices only launch a downloaded Update newer than the one they run, so
  * moving the Head back would do nothing on devices that already took the bad one.
  *
- * The new `createdAt` is later than every Update on the line, even if this machine's clock is
- * behind the one that published them. Nothing is uploaded. Works from any Release state and
- * leaves the line Live.
+ * The new `createdAt` is later than every Update on the line when the rollback reads it, even if
+ * this machine's clock is behind the one that published them. The Release state is read before
+ * that and written last by compare-and-swap, so if the rollback succeeds, every Update that has
+ * ever been the Head was on the line by then: the Republish is newer than anything a device can
+ * be running. Only an orphan from a publish that lost a race with it can be newer, and devices
+ * are never offered orphans. Nothing is uploaded. Works from any Release state and leaves the
+ * line Live.
  */
 export async function rollBackToUpdate(
   options: RollBackToUpdateOptions,
@@ -302,7 +306,7 @@ export async function rollBackToUpdate(
   return { releaseLine, update, releaseState, previousReleaseState };
 }
 
-/** Now, or 1 ms after the newest Update on the line if the clock says otherwise. */
+/** Now, or 1 ms after the newest Update on the line right now if the clock says otherwise. */
 async function laterThanEveryUpdate(store: Store, line: ReleaseLine): Promise<string> {
   let newest = Number.NEGATIVE_INFINITY;
   for (const update of await store.listUpdates(line)) {
