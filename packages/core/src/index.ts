@@ -13,6 +13,7 @@ export {
   type AssetDelivery,
   createServer,
   type Handler,
+  type LogEntry,
   type ServerConfig,
 } from "./server.ts";
 export type {
@@ -27,6 +28,7 @@ export type {
   UpdateRecord,
 } from "./store.ts";
 export {
+  type CodeSigningOptions,
   type ReceivedDirective,
   type UpdateCheckOptions,
   type UpdateCheckResult,

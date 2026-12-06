@@ -95,3 +95,12 @@ export function recordingStore(inner: Store): { store: Store; calls: StoreCall[]
   });
   return { store, calls };
 }
+
+/** A test-only key or certificate from `fixtures/test-only-keys`, as PEM text. */
+export async function testKey(
+  format: "pkcs1" | "pkcs8",
+  file: "private-key" | "public-key" | "certificate",
+): Promise<string> {
+  const url = new URL(`./fixtures/test-only-keys/${format}/${file}.pem`, import.meta.url);
+  return readFile(fileURLToPath(url), "utf8");
+}

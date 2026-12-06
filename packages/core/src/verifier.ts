@@ -1,4 +1,5 @@
-import { sha256, toBase64Url } from "./hash.ts";
+import { fromBase64, sha256, toBase64Url } from "./hash.ts";
+import { importPublicKey, verify } from "./keys.ts";
 import {
   dispositionName,
   type MultipartPart,
@@ -6,6 +7,7 @@ import {
   parseMultipart,
 } from "./multipart.ts";
 import type { Manifest } from "./protocol.ts";
+import { parseDictionary, serializeDictionary } from "./sfv.ts";
 import type { Platform } from "./store.ts";
 
 export interface UpdateCheckOptions {
@@ -19,6 +21,21 @@ export interface UpdateCheckOptions {
   currentUpdateId?: string;
   /** How to send requests: a core handler, or `fetch` for a deployed server. Defaults to `fetch`. */
   fetch?: (request: Request) => Promise<Response>;
+  /**
+   * Act like a device with code signing configured: send `expo-expect-signature` and require a
+   * valid signature from this certificate and Key ID.
+   */
+  codeSigning?: CodeSigningOptions;
+}
+
+export interface CodeSigningOptions {
+  /**
+   * The App's certificate, as `expo-updates codesigning:generate` writes it, or its public key
+   * (SPKI). PEM either way.
+   */
+  certificate: string;
+  /** The Key ID the device expects, as in the app config's `codeSigningMetadata.keyid`. */
+  keyId: string;
 }
 
 export type UpdateCheckResult =
@@ -53,6 +70,14 @@ export async function verifyUpdateCheck(options: UpdateCheckOptions): Promise<Up
   if (options.currentUpdateId !== undefined) {
     headers.set("expo-current-update-id", options.currentUpdateId);
   }
+  let publicKey: CryptoKey | undefined;
+  if (options.codeSigning) {
+    publicKey = await importPublicKey(options.codeSigning.certificate);
+    headers.set(
+      "expo-expect-signature",
+      `sig, ${serializeDictionary({ keyid: options.codeSigning.keyId, alg: ALGORITHM })}`,
+    );
+  }
 
   const response = await send(new Request(options.url, { headers }));
   if (response.status !== 200) {
@@ -83,6 +108,9 @@ export async function verifyUpdateCheck(options: UpdateCheckOptions): Promise<Up
     throw new VerificationError(`Part content-type is ${part.headers.get("content-type")}`);
   }
   const name = dispositionName(part.headers.get("content-disposition"));
+  if (options.codeSigning && publicKey) {
+    await checkSignature(part, publicKey, options.codeSigning.keyId);
+  }
   const body = parseJson(part.body);
 
   if (name === "directive") {
@@ -164,6 +192,41 @@ async function checkAsset(
   if (hash !== asset.hash) {
     throw new VerificationError(`Asset ${asset.key} has hash ${hash}, expected ${asset.hash}`);
   }
+}
+
+const ALGORITHM = "rsa-v1_5-sha256";
+
+/** Checks a part's `expo-signature` the way `expo-updates` does on device. */
+async function checkSignature(
+  part: MultipartPart,
+  publicKey: CryptoKey,
+  expectedKeyId: string,
+): Promise<void> {
+  const header = part.headers.get("expo-signature");
+  if (header === null) throw new VerificationError("The part has no expo-signature");
+  let fields: ReturnType<typeof parseDictionary>;
+  try {
+    fields = parseDictionary(header);
+  } catch (error) {
+    throw new VerificationError(`Malformed expo-signature: ${(error as Error).message}`);
+  }
+  const sig = fields.get("sig");
+  // The client's defaults when the signature leaves them out.
+  const keyId = fields.get("keyid") ?? "root";
+  const alg = fields.get("alg") ?? ALGORITHM;
+  if (typeof sig !== "string") throw new VerificationError("expo-signature has no sig");
+  if (keyId !== expectedKeyId) {
+    throw new VerificationError(`Signed with Key ID ${String(keyId)}, expected ${expectedKeyId}`);
+  }
+  if (alg !== ALGORITHM) throw new VerificationError(`Unsupported signature alg ${String(alg)}`);
+  let signature: Uint8Array<ArrayBuffer>;
+  try {
+    signature = fromBase64(sig);
+  } catch {
+    throw new VerificationError("expo-signature sig is not base64");
+  }
+  const valid = await verify(publicKey, signature, new TextEncoder().encode(part.body));
+  if (!valid) throw new VerificationError("The signature doesn't match the part body");
 }
 
 function expectHeader(headers: Headers, name: string, expected: string): void {
