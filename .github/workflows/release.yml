@@ -16,6 +16,9 @@ permissions: {}
 jobs:
   release:
     name: Version or publish
+    # Off until a maintainer sets the RELEASES_ENABLED repository variable (docs/releasing.md).
+    # With no changesets pending, Changesets publishes every version that isn't on npm yet.
+    if: vars.RELEASES_ENABLED == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write # release commits, tags and GitHub Releases
