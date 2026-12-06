@@ -40,6 +40,8 @@ You pick where the server runs (the Host) and where updates are kept (the Store)
 
 Need a different Store? [docs/writing-a-store.md](docs/writing-a-store.md) explains the contract and the conformance suite every Store passes.
 
+Every Host is configured with the same `YOTA_*` environment variables. [docs/configuration.md](docs/configuration.md) lists them, along with `yota serve` for the Node Host.
+
 ## How it works
 
 1. `yota publish` runs `expo export`, uploads the bundles and assets to your Store, and makes the new update the head of its channel.

@@ -1,5 +1,16 @@
 // Public entry point of @yotajs/core.
 
+export {
+  type AppSettings,
+  ConfigError,
+  configFromEnv,
+  DEFAULT_SIGNED_URL_EXPIRY_SECONDS,
+  isAppSlug,
+  type KeySource,
+  type StoreSettings,
+  validateConfig,
+  type YotaConfig,
+} from "./config.ts";
 export { createMemoryStore } from "./memory-store.ts";
 export type { Directive, Manifest, ManifestAsset } from "./protocol.ts";
 export {
@@ -25,14 +36,17 @@ export {
 } from "./publisher.ts";
 export {
   type AppConfig,
-  type AssetDelivery,
   createServer,
+  type ErrorLogEntry,
   type Handler,
   type LogEntry,
   type ServerConfig,
+  type UpdateCheckLogEntry,
+  type UpdateCheckOutcome,
 } from "./server.ts";
 export type {
   AssetBlob,
+  AssetDelivery,
   AssetDeliveryMode,
   AssetReference,
   AssetUrlDelivery,

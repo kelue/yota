@@ -70,6 +70,9 @@ export type AssetUrlDelivery =
   /** A time-limited signed URL into a private Store. */
   | { mode: "signed"; expiresInSeconds: number };
 
+/** How devices fetch Asset bytes, with the settings each mode needs. */
+export type AssetDelivery = { mode: "proxied" } | AssetUrlDelivery;
+
 export type Platform = "ios" | "android";
 
 export const PLATFORMS: readonly Platform[] = ["ios", "android"];
