@@ -1,28 +1,26 @@
 // The S3-compatible Store: AWS S3, R2's S3 API, MinIO and others, over SigV4-signed fetch with
-// no SDK, so it runs on every Host (ADR 0002).
-//
-// Object keys, under an optional prefix, with every name escaped by `segment`:
-//
-//   apps/<app>/assets/<address>                         Asset bytes, with their Content-Type
-//   apps/<app>/manifests/<update id>/<platform>.json    stored Manifests
-//   apps/<app>/lines/<channel>/<runtime version>/updates/<update id>.json
-//   apps/<app>/lines/<channel>/<runtime version>/state.json
+// no SDK, so it runs on every Host (ADR 0002). Its object layout is in layout.ts, shared with the
+// R2 binding Store.
 //
 // Release states are written with conditional PUTs (If-Match, or If-None-Match: * for a line's
-// first state), and the version is the object's ETag. Each state document carries a unique write
-// id, so writing the same state twice still gives a new ETag and a version is never reused.
+// first state), and the version is the object's ETag.
 
 import type {
   AssetDeliveryMode,
-  Platform,
-  ReleaseLine,
-  ReleaseState,
   Store,
   StoredAsset,
   StoredManifest,
   UpdateRecord,
 } from "@yotajs/core";
-import { type Credentials, presignUrl, sha256Hex, signRequest, uriEncode } from "./sigv4.ts";
+import {
+  ASSET_ADDRESS,
+  keyPath,
+  objectLayout,
+  publicUrl,
+  type StateDocument,
+  stateDocument,
+} from "./layout.ts";
+import { type Credentials, presignUrl, sha256Hex, signRequest } from "./sigv4.ts";
 
 export type { Credentials } from "./sigv4.ts";
 export { presignUrl, signRequest } from "./sigv4.ts";
@@ -60,7 +58,6 @@ export class S3Error extends Error {
   }
 }
 
-const ASSET_ADDRESS = /^[0-9a-f]{64}$/;
 const MODES: readonly AssetDeliveryMode[] = ["proxied", "public", "signed"];
 const LIST_READ_CONCURRENCY = 16;
 
@@ -68,14 +65,15 @@ export function createS3Store(options: S3StoreOptions): Store {
   const region = options.region ?? "us-east-1";
   const endpoint = new URL(options.endpoint ?? `https://s3.${region}.amazonaws.com`);
   const pathStyle = options.pathStyle ?? options.endpoint !== undefined;
-  const trimmedPrefix = options.prefix?.replace(/^\/+|\/+$/g, "") ?? "";
-  const prefix = trimmedPrefix ? `${trimmedPrefix}/` : "";
+  const { stateKey, updateKey, updatesPrefix, manifestKey, assetKey } = objectLayout(
+    options.prefix,
+  );
   const send = options.fetch ?? ((request: Request) => fetch(request));
   const { credentials, bucket } = options;
 
   /** The object URL, with each key segment encoded once, as SigV4 for S3 expects. */
   const objectUrl = (key: string, query = ""): URL => {
-    const path = key.split("/").map(uriEncode).join("/");
+    const path = keyPath(key);
     const base = pathStyle
       ? `${endpoint.origin}${endpoint.pathname.replace(/\/+$/, "")}/${bucket}`
       : `${endpoint.protocol}//${bucket}.${endpoint.host}`;
@@ -135,32 +133,18 @@ export function createS3Store(options: S3StoreOptions): Store {
     await response.body?.cancel();
   };
 
-  const appKey = (app: string) => `${prefix}apps/${segment(app)}`;
-  const lineKey = (line: ReleaseLine) =>
-    `${appKey(line.app)}/lines/${segment(line.channel)}/${segment(line.runtimeVersion)}`;
-  const stateKey = (line: ReleaseLine) => `${lineKey(line)}/state.json`;
-  const updateKey = (line: ReleaseLine, id: string) =>
-    `${lineKey(line)}/updates/${segment(id)}.json`;
-  const manifestKey = (app: string, id: string, platform: Platform) =>
-    `${appKey(app)}/manifests/${segment(id)}/${segment(platform)}.json`;
-  const assetKey = (app: string, address: string) => `${appKey(app)}/assets/${address}`;
-
   return {
     assetDeliveryModes: MODES,
 
     async getReleaseState(line) {
-      const stored = await getJson<{ state: ReleaseState }>(stateKey(line));
+      const stored = await getJson<StateDocument>(stateKey(line));
       return stored && { state: stored.value.state, version: stored.etag };
     },
 
     async compareAndSwapReleaseState(line, state, expectedVersion) {
       const condition: Record<string, string> =
         expectedVersion === undefined ? { "if-none-match": "*" } : { "if-match": expectedVersion };
-      const response = await putJson(
-        stateKey(line),
-        { writeId: crypto.randomUUID(), state },
-        condition,
-      );
+      const response = await putJson(stateKey(line), stateDocument(state), condition);
       // 412: another write got there first. 409: S3 saw concurrent conditional writes. 404:
       // If-Match on an object that's gone.
       if ([412, 409, 404].includes(response.status)) {
@@ -179,7 +163,7 @@ export function createS3Store(options: S3StoreOptions): Store {
     },
     putUpdate: (line, update) => putJsonOrFail(updateKey(line, update.id), update),
     async listUpdates(line) {
-      const keys = await listKeys(`${lineKey(line)}/updates/`);
+      const keys = await listKeys(updatesPrefix(line));
       // A few reads at a time: fast for long histories without opening a connection per Update.
       const updates: UpdateRecord[] = [];
       for (let i = 0; i < keys.length; i += LIST_READ_CONCURRENCY) {
@@ -236,10 +220,7 @@ export function createS3Store(options: S3StoreOptions): Store {
 
     async assetUrl(app, address, delivery) {
       const key = assetKey(app, address);
-      if (delivery.mode === "public") {
-        const path = key.split("/").map(uriEncode).join("/");
-        return `${delivery.baseUrl.replace(/\/+$/, "")}/${path}`;
-      }
+      if (delivery.mode === "public") return publicUrl(delivery.baseUrl, key);
       return presignUrl({
         method: "GET",
         url: objectUrl(key),
@@ -269,14 +250,6 @@ export function createS3Store(options: S3StoreOptions): Store {
     } while (token);
     return keys;
   }
-}
-
-/**
- * A name as one key segment: `%`-escaped like a URI component, dots included, so names with
- * `/`, `.` or `..` can neither collide nor look like path segments to a URL parser.
- */
-function segment(name: string): string {
-  return uriEncode(name).replaceAll(".", "%2E");
 }
 
 function decodeXml(text: string): string {

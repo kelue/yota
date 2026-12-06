@@ -50,6 +50,19 @@ YOTA_ASSET_DELIVERY=signed \
 yota serve
 ```
 
+## The R2 binding Store
+
+`@yotajs/store-r2` keeps everything in a Cloudflare R2 bucket bound to a Worker, through the binding itself: `createR2Store({ bucket: env.UPDATES, prefix })`. It needs no S3 credentials, and R2 doesn't charge for egress. It supports `proxied` and `public` Asset delivery. Signed URLs need S3 credentials, so for `signed`, use the S3-compatible Store against R2's S3 endpoint instead.
+
+It uses the same object layout as the S3-compatible Store, so the usual setup is to publish over R2's S3 API from the CLI and serve from the binding in the Worker. Give both the same bucket and prefix. To publish, create an R2 API token with read and write access to the bucket, and use its access key:
+
+```bash
+YOTA_APPS=my-app YOTA_STORE=s3 YOTA_STORE_BUCKET=my-updates YOTA_STORE_REGION=auto \
+YOTA_STORE_ENDPOINT=https://<account id>.r2.cloudflarestorage.com \
+AWS_ACCESS_KEY_ID=<token access key> AWS_SECRET_ACCESS_KEY=<token secret> \
+yota publish
+```
+
 ## The Node Host and `yota serve`
 
 `yota serve` runs the Node Host with the configuration above, plus:
