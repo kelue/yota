@@ -1,5 +1,7 @@
 # Configuration
 
+This is the reference for every setting. For step-by-step setups, start with [deploying.md](deploying.md).
+
 Every Host reads the same configuration from environment variables. The variables map onto one shape, `YotaConfig` in `@yotajs/core`, which you can also build in code and check with `validateConfig`. Invalid configuration fails at startup with every problem listed. Errors name variables, never key material.
 
 ## Environment variables
@@ -126,37 +128,7 @@ If the function can't start (invalid configuration, an unreadable secret), each 
 
 ### Deploying to Lambda
 
-[`packages/host-lambda/template.yaml`](../packages/host-lambda/template.yaml) is an [AWS SAM](https://docs.aws.amazon.com/serverless-application-model/) template. It creates the function (Node.js 24, arm64), an HTTP API that sends every request to it, a private bucket, and a role that can only read the bucket and the keys secret. You need the AWS SAM CLI and AWS credentials that can create those.
-
-1. Build the artifact, a single-file bundle at `packages/host-lambda/build/yota-lambda.zip`:
-
-   ```bash
-   pnpm install && pnpm --filter @yotajs/host-lambda zip
-   ```
-
-2. If your app uses code signing, put the keys in a secret, a JSON object from App slug to PEM:
-
-   ```bash
-   aws secretsmanager create-secret --name yota/signing-keys \
-     --secret-string "$(jq -n --rawfile key keys/private-key.pem '{"my-app": $key}')"
-   ```
-
-3. Deploy. SAM uploads the zip and asks for the parameters: `Apps` (such as `my-app`), the secret's ARN as `KeysSecretArn` (or empty), and `AssetDelivery` (`signed` unless you have a reason).
-
-   ```bash
-   sam deploy --guided --template-file packages/host-lambda/template.yaml --capabilities CAPABILITY_IAM
-   ```
-
-4. The stack's outputs say what to do next. Put `UpdateUrl` in the app config as `updates.url`. Publish to `BucketName` with your own credentials, which need `s3:PutObject`, `s3:GetObject` and `s3:ListBucket` on it:
-
-   ```bash
-   YOTA_APPS=my-app YOTA_STORE=s3 YOTA_STORE_BUCKET=<BucketName> AWS_REGION=<region> \
-     yota publish --app-dir ./my-app
-   ```
-
-5. Check the deployment as a device would, with `yota verify --url <ServerUrl> --app my-app ...` (see [the CLI docs](cli.md)).
-
-Deleting the stack keeps the bucket, so published Updates are never deleted by accident.
+[`packages/host-lambda/template.yaml`](../packages/host-lambda/template.yaml) is an AWS SAM template that creates the function, an HTTP API, a private bucket and a read-only role. [deploy/lambda-s3.md](deploy/lambda-s3.md) walks through deploying it, publishing and verifying.
 
 ## The Worker Host
 
@@ -166,21 +138,7 @@ If the Worker can't start (invalid configuration, a missing binding), each reque
 
 ### Deploying a Worker
 
-[`packages/host-worker/wrangler.jsonc`](../packages/host-worker/wrangler.jsonc) is a Wrangler template: the Worker, its vars, and an R2 bucket bound as `UPDATES`. Edit `YOTA_APPS` and the bucket name, then from `packages/host-worker`:
-
-```bash
-npx wrangler r2 bucket create yota-updates
-```
-
-```bash
-npx wrangler secret put YOTA_APP_MY_APP_PRIVATE_KEY < ../../keys/private-key.pem
-```
-
-```bash
-npx wrangler deploy
-```
-
-The update URL is the Worker's URL plus `/<app>/manifest`, such as `https://yota.<your subdomain>.workers.dev/my-app/manifest`. Publish to the bucket over R2's S3 API, as [the R2 binding Store](#the-r2-binding-store) describes, then check the Worker with `yota verify`.
+[`packages/host-worker/wrangler.jsonc`](../packages/host-worker/wrangler.jsonc) is a Wrangler template: the Worker, its vars, and an R2 bucket bound as `UPDATES`. [deploy/worker-r2.md](deploy/worker-r2.md) walks through deploying it, publishing over R2's S3 API and verifying.
 
 ## Health and logs
 
