@@ -182,7 +182,7 @@ async function updateCheck(request: Request, context: UpdateCheckContext): Promi
   };
   const noUpdateAvailable = () => respond("directive", { type: "noUpdateAvailable" });
 
-  const state = await store.getReleaseState({ app, channel, runtimeVersion });
+  const state = (await store.getReleaseState({ app, channel, runtimeVersion }))?.state;
   if (state === undefined || state.status === "paused") return noUpdateAvailable();
   if (state.status === "rolledBackToEmbedded") {
     return respond("directive", {

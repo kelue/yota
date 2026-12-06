@@ -11,7 +11,7 @@ import {
   type Store,
   verifyUpdateCheck,
 } from "../src/index.ts";
-import { APP, fixtureExport, manifestUrl, recordingStore } from "./helpers.ts";
+import { APP, fixtureExport, manifestUrl, recordingStore, storeWrites } from "./helpers.ts";
 
 const releaseLine = { app: APP, channel: "production", runtimeVersion: "1.0.0" };
 
@@ -63,7 +63,7 @@ describe("pause", () => {
         reason: "crash on launch",
       },
     });
-    expect(await store.getReleaseState(releaseLine)).toEqual(result.releaseState);
+    expect((await store.getReleaseState(releaseLine))?.state).toEqual(result.releaseState);
   });
 
   test("records no reason when none is given", async () => {
@@ -105,7 +105,7 @@ describe("pause", () => {
     expect(second.changed).toBe(false);
     expect(second.releaseState).toEqual(first.releaseState);
     expect(second.previousReleaseState).toEqual(first.releaseState);
-    expect(recording.calls.filter((call) => call.method.startsWith("put"))).toEqual([]);
+    expect(storeWrites(recording.calls)).toEqual([]);
   });
 
   test("is an error when nothing has been published, and writes nothing", async () => {
@@ -115,7 +115,7 @@ describe("pause", () => {
 
     await expect(attempt).rejects.toThrow(ReleaseStateError);
     await expect(attempt).rejects.toThrow(/nothing has been published/);
-    expect(recording.calls.filter((call) => call.method.startsWith("put"))).toEqual([]);
+    expect(storeWrites(recording.calls)).toEqual([]);
   });
 
   test("affects only its own Release line", async () => {
@@ -147,7 +147,7 @@ describe("resume", () => {
       previousReleaseState: paused.releaseState,
       releaseState: { status: "live", head: published.update.id },
     });
-    expect(await store.getReleaseState(releaseLine)).toEqual(result.releaseState);
+    expect((await store.getReleaseState(releaseLine))?.state).toEqual(result.releaseState);
     expect(await deviceSees(handler)).toBe(published.update.id);
   });
 
@@ -162,7 +162,7 @@ describe("resume", () => {
     expect(result.changed).toBe(false);
     expect(result.releaseState).toEqual({ status: "live", head: published.update.id });
     expect(result.previousReleaseState).toEqual(result.releaseState);
-    expect(recording.calls.filter((call) => call.method.startsWith("put"))).toEqual([]);
+    expect(storeWrites(recording.calls)).toEqual([]);
   });
 
   test("is an error when nothing has been published, and writes nothing", async () => {
@@ -172,7 +172,7 @@ describe("resume", () => {
 
     await expect(attempt).rejects.toThrow(ReleaseStateError);
     await expect(attempt).rejects.toThrow(/nothing has been published/);
-    expect(recording.calls.filter((call) => call.method.startsWith("put"))).toEqual([]);
+    expect(storeWrites(recording.calls)).toEqual([]);
   });
 });
 
@@ -249,7 +249,7 @@ describe("publish and a Paused line", () => {
 
     expect(result.pauseLifted).toBe(false);
     expect(result.releaseState).toEqual({ ...paused.releaseState, head: result.update.id });
-    expect(await store.getReleaseState(releaseLine)).toEqual(result.releaseState);
+    expect((await store.getReleaseState(releaseLine))?.state).toEqual(result.releaseState);
   });
 });
 

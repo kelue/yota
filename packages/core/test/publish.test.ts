@@ -11,6 +11,7 @@ import {
   md5Hex,
   recordingStore,
   sha256Hex,
+  storeWrites,
 } from "./helpers.ts";
 
 const releaseLine = { app: APP, channel: "production", runtimeVersion: "1.0.0" };
@@ -96,9 +97,7 @@ describe("publish", () => {
       expoExport: fixtureExport(),
     });
 
-    const writes = recording.calls
-      .filter((call) => call.method.startsWith("put"))
-      .map((call) => call.method);
+    const writes = storeWrites(recording.calls).map((call) => call.method);
     expect(writes).toEqual([
       "putAsset",
       "putAsset",
@@ -107,7 +106,7 @@ describe("publish", () => {
       "putManifest",
       "putManifest",
       "putUpdate",
-      "putReleaseState",
+      "compareAndSwapReleaseState",
     ]);
     const manifestWrites = recording.calls.filter((call) => call.method === "putManifest");
     expect(manifestWrites.map((call) => call.args.slice(0, 3))).toEqual([
@@ -127,7 +126,7 @@ describe("publish", () => {
     expect(second.previousReleaseState).toEqual({ status: "live", head: first.update.id });
     expect(second.releaseState).toEqual({ status: "live", head: second.update.id });
     expect(second.releaseLine).toEqual(releaseLine);
-    expect(await store.getReleaseState(releaseLine)).toEqual(second.releaseState);
+    expect((await store.getReleaseState(releaseLine))?.state).toEqual(second.releaseState);
 
     const updates = await store.listUpdates(releaseLine);
     expect(updates).toHaveLength(2);
@@ -236,7 +235,7 @@ describe("publish", () => {
     });
 
     await expect(attempt).rejects.toThrow(message);
-    expect(recording.calls.filter((call) => call.method.startsWith("put"))).toEqual([]);
+    expect(storeWrites(recording.calls)).toEqual([]);
   });
 
   test("rejects a Platform the export doesn't have and writes nothing", async () => {
@@ -253,7 +252,7 @@ describe("publish", () => {
     });
 
     await expect(attempt).rejects.toThrow(/no bundle for ios/);
-    expect(recording.calls.filter((call) => call.method.startsWith("put"))).toEqual([]);
+    expect(storeWrites(recording.calls)).toEqual([]);
   });
 });
 

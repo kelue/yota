@@ -104,3 +104,10 @@ export async function testKey(
   const url = new URL(`./fixtures/test-only-keys/${format}/${file}.pem`, import.meta.url);
   return readFile(fileURLToPath(url), "utf8");
 }
+
+/** The Store calls that write, in order: every `put*` and the Release state compare-and-swap. */
+export function storeWrites(calls: StoreCall[]): StoreCall[] {
+  return calls.filter(
+    (call) => call.method.startsWith("put") || call.method === "compareAndSwapReleaseState",
+  );
+}

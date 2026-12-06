@@ -15,7 +15,14 @@ import {
   UpdateNotFoundError,
   verifyUpdateCheck,
 } from "../src/index.ts";
-import { APP, fixtureExport, manifestUrl, recordingStore } from "./helpers.ts";
+import {
+  APP,
+  fixtureExport,
+  manifestUrl,
+  recordingStore,
+  type StoreCall,
+  storeWrites,
+} from "./helpers.ts";
 
 const releaseLine = { app: APP, channel: "production", runtimeVersion: "1.0.0" };
 
@@ -34,8 +41,7 @@ function check(handler: Handler, options: { platform?: Platform; currentUpdateId
   });
 }
 
-const writes = (calls: Array<{ method: string }>) =>
-  calls.filter((call) => call.method.startsWith("put")).map((call) => call.method);
+const writes = (calls: StoreCall[]) => storeWrites(calls).map((call) => call.method);
 
 // The clock is pinned so createdAt and commit times are exact, and so a test can move it back.
 beforeEach(() => {
@@ -80,7 +86,7 @@ describe("rolling back to an earlier Update", () => {
     expect(result.releaseLine).toEqual(releaseLine);
     expect(result.previousReleaseState).toEqual({ status: "live", head: bad.update.id });
     expect(result.releaseState).toEqual({ status: "live", head: result.update.id });
-    expect(await store.getReleaseState(releaseLine)).toEqual(result.releaseState);
+    expect((await store.getReleaseState(releaseLine))?.state).toEqual(result.releaseState);
   });
 
   test("a device that already ran the bad Update gets a newer Manifest of the good one", async () => {
@@ -134,7 +140,7 @@ describe("rolling back to an earlier Update", () => {
       "putManifest",
       "putManifest",
       "putUpdate",
-      "putReleaseState",
+      "compareAndSwapReleaseState",
     ]);
   });
 
@@ -224,7 +230,7 @@ describe("rolling back to the Embedded update", () => {
         replacedHead: published.update.id,
       },
     });
-    expect(await store.getReleaseState(releaseLine)).toEqual(result.releaseState);
+    expect((await store.getReleaseState(releaseLine))?.state).toEqual(result.releaseState);
   });
 
   test("every device then gets a rollBackToEmbedded Directive with the commit time", async () => {
