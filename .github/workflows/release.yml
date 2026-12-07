@@ -23,7 +23,7 @@ jobs:
     permissions:
       contents: write # release commits, tags and GitHub Releases
       pull-requests: write # the "Version packages" pull request
-      id-token: write # npm provenance
+      id-token: write # npm provenance and trusted publishing
     outputs:
       published: ${{ steps.changesets.outputs.published }}
       packages: ${{ steps.changesets.outputs.published-packages }}
@@ -45,8 +45,11 @@ jobs:
           # A token of your own makes the pull request run CI; GitHub's own token can't.
           github-token: ${{ secrets.RELEASE_TOKEN || github.token }}
         env:
+          # pnpm tries npm trusted publishing first and falls back to this token.
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NPM_CONFIG_PROVENANCE: "true"
+          # pnpm reads PNPM_CONFIG_*, not NPM_CONFIG_*. Turned on here, a provenance statement that
+          # can't be signed fails the publish instead of shipping the package without one.
+          PNPM_CONFIG_PROVENANCE: "true"
 
   lambda-zip:
     name: Attach the Lambda zip
