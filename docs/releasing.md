@@ -33,24 +33,29 @@ A maintainer adds these once.
 
 | What | Where | Why |
 | --- | --- | --- |
-| `RELEASES_ENABLED` = `true` | Repository variable (Settings → Secrets and variables → Actions → Variables) | Turns the release workflow on. Until it's set, pushes to `main` release nothing. Set it last, as [the first release](#the-first-release) describes. |
-| `NPM_TOKEN` | Repository secret | An npm granular access token with read and write access to the `@yotajs` packages (or the `@yotajs` organization's packages). The release job publishes with it. |
+| `RELEASES_ENABLED` = `true` | Repository variable (Settings → Secrets and variables → Actions → Variables) | Turns the release workflow on. Until it's set, pushes to `main` release nothing. |
+| `NPM_TOKEN` | Repository secret | An npm granular access token with read and write access to the `@yotajs` packages (or the `@yotajs` organization's packages). If the npm account requires two-factor authentication, tick "Bypass two-factor authentication (2FA)" when you create it. Otherwise npm rejects the publish with a 403. The release job publishes with it when [trusted publishing](#trusted-publishing) isn't set up for a package. |
 | "Allow GitHub Actions to create and approve pull requests" | Settings → Actions → General | Changesets opens the "version packages" pull request with the workflow's token. |
 | `RELEASE_TOKEN` (optional) | Repository secret | A fine-grained personal access token, or a GitHub App token, with read and write access to contents and pull requests. GitHub doesn't run workflows for pull requests opened with its own workflow token, so without this the "version packages" pull request gets no CI. If `main` requires status checks, it can't be merged. |
 | Package visibility | GHCR, after the first image push | New GHCR packages are private. Make `yota` public so anyone can pull it. |
 
 `GITHUB_TOKEN` is provided by Actions. The workflow uses it for releases, the Lambda zip and GHCR.
 
-npm also supports [trusted publishing](https://docs.npmjs.com/trusted-publishers), which needs no long-lived token. It can only be set up for packages that already exist on npm, so the first release needs `NPM_TOKEN`.
+### Provenance
+
+The release job sets `PNPM_CONFIG_PROVENANCE`, so pnpm signs a provenance statement for every package with the job's GitHub OIDC token (`id-token: write`). If the statement can't be signed, the publish fails rather than shipping the package without one. pnpm reads its settings from `PNPM_CONFIG_*` variables and ignores `NPM_CONFIG_*` ones.
+
+### Trusted publishing
+
+With npm [trusted publishing](https://docs.npmjs.com/trusted-publishers), the release job publishes with a short-lived OIDC token instead of `NPM_TOKEN`. On npmjs.com, open each package's settings and add a trusted publisher for GitHub Actions, with user or organization `kelue`, repository `yota` and workflow `release.yml`.
+
+pnpm tries trusted publishing first and falls back to `NPM_TOKEN` for a package that doesn't trust the workflow, so you can set the packages up one at a time. Once all eight trust it, delete the `NPM_TOKEN` secret and revoke the token on npm.
 
 ## The first release
 
-Every package is at `0.0.0`, and the first release is `1.0.0`. With no changesets pending, Changesets publishes every version that isn't on npm, so enabling releases without a changeset would publish `0.0.0`. Do it in this order:
+The first release, `1.0.0`, went out on 2026-12-07. Every package was at `0.0.0`, and with no changesets pending, Changesets publishes every version that isn't on npm. So a changeset that gave every package a `major` bump was merged first, and `RELEASES_ENABLED` was set after it.
 
-1. Add `NPM_TOKEN` and the other settings above, except `RELEASES_ENABLED`.
-2. Merge a changeset that gives every published package a `major` bump, such as `.changeset/first-release.md`.
-3. Set `RELEASES_ENABLED` to `true` and re-run the latest Release workflow on `main` (or push to `main`). It opens the "version packages" pull request for `1.0.0`.
-4. Merge that pull request. The packages, the Lambda zip and the Docker image are published.
+`1.0.0` was published with `NPM_TOKEN` and without provenance. The workflow set `NPM_CONFIG_PROVENANCE` at the time, which pnpm doesn't read. A published version can't change, so only later versions carry provenance.
 
 ## Building the artifacts locally
 
