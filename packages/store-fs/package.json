@@ -1,6 +1,6 @@
 {
   "name": "@yotajs/store-fs",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "A yota Store that keeps Updates on local disk (Node only)",
   "license": "MIT",
   "repository": {

@@ -1,6 +1,6 @@
 {
   "name": "@yotajs/store-r2",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "A yota Store on a Cloudflare R2 binding, for the Worker Host",
   "license": "MIT",
   "repository": {

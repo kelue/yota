@@ -1,6 +1,6 @@
 {
   "name": "@yotajs/host-lambda",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Runs the yota server on AWS Lambda, behind API Gateway HTTP API or a Function URL",
   "license": "MIT",
   "repository": {
