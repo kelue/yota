@@ -69,8 +69,8 @@ Deployed the Lambda Host to LocalStack.
 Send the app's requests to it (the app is built against http://localhost:8787):
   node e2e/forward.ts --to https://$host
 
-Publish to its bucket:
+Publish to its bucket, for iOS and Android (add --platform ios or android for one):
   AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test YOTA_APPS=e2e YOTA_STORE=s3 \\
     YOTA_STORE_BUCKET=$bucket YOTA_STORE_ENDPOINT=http://localhost:4566 \\
-    node packages/cli/src/bin.ts publish --app-dir e2e/expo-app --platform ios
+    node packages/cli/src/bin.ts publish --app-dir e2e/expo-app
 EOF
