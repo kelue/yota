@@ -45,11 +45,11 @@ npm also supports [trusted publishing](https://docs.npmjs.com/trusted-publishers
 
 ## The first release
 
-Every package is at `0.0.0` and there are no changesets yet. With no changesets pending, Changesets publishes every version that isn't on npm, so enabling releases now would publish `0.0.0`. Do it in this order:
+Every package is at `0.0.0`, and the first release is `1.0.0`. With no changesets pending, Changesets publishes every version that isn't on npm, so enabling releases without a changeset would publish `0.0.0`. Do it in this order:
 
 1. Add `NPM_TOKEN` and the other settings above, except `RELEASES_ENABLED`.
-2. Run `pnpm changeset`, select every package, choose `minor`, and describe the release. Merge that pull request.
-3. Set `RELEASES_ENABLED` to `true` and re-run the latest Release workflow on `main` (or push to `main`). It opens the "version packages" pull request for `0.1.0`.
+2. Merge a changeset that gives every published package a `major` bump, such as `.changeset/first-release.md`.
+3. Set `RELEASES_ENABLED` to `true` and re-run the latest Release workflow on `main` (or push to `main`). It opens the "version packages" pull request for `1.0.0`.
 4. Merge that pull request. The packages, the Lambda zip and the Docker image are published.
 
 ## Building the artifacts locally
