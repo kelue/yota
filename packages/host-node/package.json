@@ -1,6 +1,6 @@
 {
   "name": "@yotajs/host-node",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Runs the yota server on Node, over node:http",
   "license": "MIT",
   "repository": {

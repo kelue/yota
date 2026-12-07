@@ -1,6 +1,6 @@
 {
   "name": "@yotajs/store-s3",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "A yota Store for AWS S3 and S3-compatible services, over SigV4-signed fetch",
   "license": "MIT",
   "repository": {

@@ -1,6 +1,6 @@
 {
   "name": "@yotajs/core",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Runtime-agnostic Expo Updates protocol server: request handling, signing, Publisher and Store contract",
   "license": "MIT",
   "repository": {
