@@ -2,14 +2,14 @@
 
 **Your OTA.** A self-hosted server for over-the-air updates in Expo and React Native apps. It speaks the [Expo Updates protocol](https://docs.expo.dev/technical-specs/expo-updates-1/), so your app keeps using the stock `expo-updates` client. You point it at your own infrastructure instead of a hosted update service.
 
-> **Status: v1 is built but not released yet.** Everything in the [v1 spec (issue #1)](https://github.com/kelue/yota/issues/1) is implemented:
+> **Status: 1.0.0 is released.** It covers everything in the [v1 spec (issue #1)](https://github.com/kelue/yota/issues/1):
 >
 > - the protocol core, with code signing;
 > - pause and rollback;
 > - the local-disk, S3 and R2 Stores;
 > - the Node, Lambda and Worker Hosts.
 >
-> Nothing is on npm or GHCR yet. Until the first release, work from a clone of this repository. The [deployment guides](docs/deploying.md) build each Host from source. After `pnpm install`, `node packages/cli/src/bin.ts` runs the `yota` command, on Node.js 22.18 or newer. Contributions welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+> Install the `yota` command with `npm install --global` [`@yotajs/cli`](https://www.npmjs.com/package/@yotajs/cli), on Node.js 22 or newer. The Node Host is also the Docker image `ghcr.io/kelue/yota`, and each [`@yotajs/host-lambda` release](https://github.com/kelue/yota/releases) carries a ready-built `yota-lambda.zip`. The Stores and Hosts are on npm under `@yotajs` too. The [deployment guides](docs/deploying.md) cover each setup. Contributions welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Why this exists
 
