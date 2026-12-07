@@ -10,7 +10,7 @@ Below, `yota` means `node packages/cli/src/bin.ts`, run from the repository root
 
 - Node.js 22 or newer.
 - **iOS:** the full Xcode app (the Command Line Tools alone aren't enough), selected with `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`, plus a simulator runtime and CocoaPods.
-- **Android:** the Android SDK with an emulator image (Android Studio installs both), `ANDROID_HOME` pointing at it, and JDK 17.
+- **Android:** the Android SDK with an emulator image (Android Studio installs both), `ANDROID_HOME` pointing at it, and JDK 17. The first release build fetches the NDK, CMake and build tools React Native needs if the SDK lacks them, and took about 13 minutes here.
 - **For the AWS checks:** Docker, the AWS CLI, and a LocalStack auth token. A free Hobby account works for non-commercial use.
 
 ## One-time setup
@@ -64,7 +64,7 @@ The `yota` commands below take the same `YOTA_*` variables as the server.
 - **Roll back to an earlier Update.** `yota history --runtime-version 1.0.0` lists the Updates. `yota rollback --runtime-version 1.0.0 --to <update id>` Republishes one as a new Update, so a device that already ran a newer one still takes it.
 - **Roll back to embedded.** `yota rollback --runtime-version 1.0.0 --embedded`. **Check for update** shows an available update with no id. Download and restart, and the app runs the embedded Update again. Publishing makes the line Live again.
 - **The runtime version gate.** Set `runtimeVersion` to `2.0.0` in `app.config.ts` and publish, without rebuilding. The `1.0.0` binary keeps what it has.
-- **Signatures are enforced.** Generate a second key pair into another folder, then restart the server with `YOTA_APP_E2E_PRIVATE_KEY_FILE` pointing at that private key. The app refuses the Update with "Code signing incorrect signature" and keeps running what it has.
+- **Signatures are enforced.** Generate a second key pair into another folder, then restart the server with `YOTA_APP_E2E_PRIVATE_KEY_FILE` pointing at that private key. The app refuses the Update and keeps running what it has. The error reads "Code signing incorrect signature" on iOS and "Code signing verification failed for manifest: Incorrect signature" on Android.
 
 ## AWS, on LocalStack
 
@@ -83,6 +83,8 @@ The `yota` commands below take the same `YOTA_*` variables as the server.
    ```
 
 LocalStack keeps nothing between restarts, so after one, create the bucket or deploy again.
+
+On Android, also run `adb reverse tcp:4566 tcp:4566`. With `signed` delivery the Manifest's Asset URLs point at port 4566 on `localhost`, and without the reverse the emulator's `localhost` is the emulator itself.
 
 ### The S3-compatible Store
 
@@ -113,7 +115,7 @@ Then relaunch the app and run the checks above.
 Where LocalStack differs from AWS:
 
 - **No HTTP API.** The Hobby plan doesn't include API Gateway v2, so the stack's HTTP API is only a placeholder there. The script adds a Lambda Function URL, which sends the function the same payload format 2.0 events. The HTTP API itself is only exercised on AWS or a paid LocalStack plan.
-- **The function's S3 endpoint.** LocalStack tells the function to reach S3 at LocalStack's Docker address, which a device can't reach, so presigned URLs would lead nowhere. The script sets `YOTA_STORE_ENDPOINT` on the function to `https://localhost.localstack.cloud:4566`, which reaches LocalStack from Docker and from your machine, with a certificate iOS trusts.
+- **The function's S3 endpoint.** LocalStack tells the function to reach S3 at LocalStack's Docker address, which a device can't reach, so presigned URLs would lead nowhere. The script sets `YOTA_STORE_ENDPOINT` on the function to `https://localhost.localstack.cloud:4566`, which reaches LocalStack from Docker and from your machine, with a certificate iOS and Android trust.
 - **No permission checks.** LocalStack accepts any credentials and doesn't enforce IAM or bucket policies. The template's read-only role and the bucket's HTTPS-only policy go unchecked, and so does the S3 conformance test for bad credentials. The rest of the S3 Store's conformance suite passes against LocalStack.
 
 ## Last verified
@@ -135,7 +137,19 @@ On 2026-12-06, with Expo SDK 58 (`expo-updates` 58.0) on an iOS 27.2 simulator (
   - `yota verify` passed through `forward.ts`.
 - **Earlier the same day,** against an in-memory server: only the JS bundle was downloaded for an Update whose other Assets matched the binary.
 
-Android hasn't been run yet.
+On 2026-12-07, the same checks passed on an Android 17 (API 37) arm64 emulator, starting from a fresh install of the release build and an empty Store:
+
+- **Node Host, local-disk Store:** every check in "What to check" passed, as on iOS.
+  - The startup check and **Check for update** both refused the Update signed with the untrusted key. The app kept what it had.
+  - On Android the error reads "Code signing verification failed for manifest: Incorrect signature".
+- **Node Host, S3-compatible Store on LocalStack 2026.11.2, signed delivery:**
+  - Every Asset URL in the Manifest was a presigned bucket URL, and the device downloaded the Update from them.
+  - A relaunch downloaded nothing, and `yota verify` passed.
+- **Lambda Host on LocalStack 2026.11.2:**
+  - `deploy-lambda.sh` deployed to a fresh LocalStack.
+  - The device took the Assets over HTTPS from `localhost.localstack.cloud`, and `forward.ts` saw only Update checks.
+  - Pause held back a newer Head, and rolling back to embedded worked on the device.
+  - `yota verify` passed through `forward.ts`.
 
 ## Build-time settings
 
